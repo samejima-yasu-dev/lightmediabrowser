@@ -22,6 +22,7 @@ private slots:
     void startupAndFilterControlsAreWired();
     void tagDataImportAndExportActionsAreAvailable();
     void tagDataMenuIsAvailableFromSingleToolbarButton();
+    void standardShortcutsAreRegistered();
 };
 
 void MainWindowSmokeTest::initTestCase()
@@ -90,6 +91,27 @@ void MainWindowSmokeTest::tagDataMenuIsAvailableFromSingleToolbarButton()
     QVERIFY(tagDataButton->menu());
     QCOMPARE(tagDataButton->menu()->actions().size(), 2);
     QVERIFY(window.menuBar()->actions().isEmpty());
+}
+
+void MainWindowSmokeTest::standardShortcutsAreRegistered()
+{
+    MainWindow window;
+
+    const QList<QPair<QString, QKeySequence>> expected = {
+        {QStringLiteral("focusSearchAction"), QKeySequence(QKeySequence::Find)},
+        {QStringLiteral("addFolderAction"), QKeySequence(QKeySequence::Open)},
+        {QStringLiteral("scanLibraryAction"), QKeySequence(Qt::Key_F5)},
+        {QStringLiteral("playSelectedAction"), QKeySequence(Qt::Key_Space)},
+        {QStringLiteral("previousVideoAction"), QKeySequence(Qt::Key_Left)},
+        {QStringLiteral("nextVideoAction"), QKeySequence(Qt::Key_Right)},
+        {QStringLiteral("exitFullscreenAction"), QKeySequence(Qt::Key_Escape)},
+    };
+
+    for (const auto &[objectName, shortcut] : expected) {
+        QAction *action = window.findChild<QAction *>(objectName);
+        QVERIFY2(action, qPrintable(QStringLiteral("Missing shortcut action: %1").arg(objectName)));
+        QCOMPARE(action->shortcut(), shortcut);
+    }
 }
 
 QTEST_MAIN(MainWindowSmokeTest)

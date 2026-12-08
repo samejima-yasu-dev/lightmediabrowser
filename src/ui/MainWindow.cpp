@@ -209,10 +209,14 @@ void MainWindow::buildUi()
     toolbar->addWidget(tagDataButton);
 
     auto *addAction = toolbar->addAction(QStringLiteral("＋ Add Folder"));
+    addAction->setObjectName(QStringLiteral("addFolderAction"));
+    addAction->setShortcut(QKeySequence(QKeySequence::Open));
     addAction->setToolTip(QStringLiteral("Add media folder"));
     auto *removeAction = toolbar->addAction(QStringLiteral("－ Remove"));
     removeAction->setToolTip(QStringLiteral("Remove current folder"));
     auto *scanAction = toolbar->addAction(QStringLiteral("🔄 Scan"));
+    scanAction->setObjectName(QStringLiteral("scanLibraryAction"));
+    scanAction->setShortcut(QKeySequence(Qt::Key_F5));
     scanAction->setToolTip(QStringLiteral("Scan all registered folders for videos"));
 
     m_folderSelector = new QComboBox(this);
@@ -228,6 +232,15 @@ void MainWindow::buildUi()
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumWidth(180);
     toolbar->addWidget(m_search);
+
+    auto *focusSearchAction = new QAction(this);
+    focusSearchAction->setObjectName(QStringLiteral("focusSearchAction"));
+    focusSearchAction->setShortcut(QKeySequence(QKeySequence::Find));
+    connect(focusSearchAction, &QAction::triggered, this, [this] {
+        m_search->setFocus();
+        m_search->selectAll();
+    });
+    this->addAction(focusSearchAction);
 
     m_libraryFilter = new QComboBox(this);
     m_libraryFilter->setObjectName(QStringLiteral("libraryFilterCombo"));
@@ -339,6 +352,45 @@ void MainWindow::buildUi()
     m_videoList->setSpacing(12);
     configureVideoListScrolling(*m_videoList);
     m_videoList->setContextMenuPolicy(Qt::CustomContextMenu);
+    auto *previousVideoAction = new QAction(this);
+    previousVideoAction->setObjectName(QStringLiteral("previousVideoAction"));
+    previousVideoAction->setShortcut(QKeySequence(Qt::Key_Left));
+    connect(previousVideoAction, &QAction::triggered, this, [this] {
+        if (!m_videoList->count()) return;
+        const int nextRow = qMax(0, m_videoList->currentRow() - 1);
+        m_videoList->setCurrentRow(nextRow);
+        m_videoList->scrollToItem(m_videoList->currentItem());
+    });
+    this->addAction(previousVideoAction);
+
+    auto *nextVideoAction = new QAction(this);
+    nextVideoAction->setObjectName(QStringLiteral("nextVideoAction"));
+    nextVideoAction->setShortcut(QKeySequence(Qt::Key_Right));
+    connect(nextVideoAction, &QAction::triggered, this, [this] {
+        if (!m_videoList->count()) return;
+        const int nextRow = qMin(m_videoList->count() - 1,
+                                 m_videoList->currentRow() + 1);
+        m_videoList->setCurrentRow(nextRow);
+        m_videoList->scrollToItem(m_videoList->currentItem());
+    });
+    this->addAction(nextVideoAction);
+
+    auto *playSelectedAction = new QAction(this);
+    playSelectedAction->setObjectName(QStringLiteral("playSelectedAction"));
+    playSelectedAction->setShortcut(QKeySequence(Qt::Key_Space));
+    connect(playSelectedAction, &QAction::triggered, this, [this] {
+        playVideo(m_videoList->currentItem());
+    });
+    this->addAction(playSelectedAction);
+
+    auto *exitFullscreenAction = new QAction(this);
+    exitFullscreenAction->setObjectName(QStringLiteral("exitFullscreenAction"));
+    exitFullscreenAction->setShortcut(QKeySequence(Qt::Key_Escape));
+    connect(exitFullscreenAction, &QAction::triggered, this, [this] {
+        if (isFullScreen() || isMaximized()) showNormal();
+    });
+    this->addAction(exitFullscreenAction);
+
     auto *detailsScroll = new QScrollArea(splitter);
     detailsScroll->setObjectName(QStringLiteral("detailsScroll"));
     detailsScroll->setWidgetResizable(true);
