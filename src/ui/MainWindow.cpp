@@ -55,6 +55,17 @@ QString defaultTagDataFilePath()
     if (directory.isEmpty()) directory = QDir::homePath();
     return QDir(directory).filePath(QStringLiteral("LightMediaBrowser-tag-data.json"));
 }
+
+bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
+{
+    const QString absoluteFilePath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
+    const QString absoluteFolderPath = QDir::cleanPath(QFileInfo(folderPath).absoluteFilePath());
+    const QString relativePath = QDir::fromNativeSeparators(
+        QDir(absoluteFolderPath).relativeFilePath(absoluteFilePath));
+    return relativePath != QStringLiteral("..")
+        && !relativePath.startsWith(QStringLiteral("../"))
+        && !QDir::isAbsolutePath(relativePath);
+}
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
@@ -88,15 +99,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     refreshVideos();
     refreshTags();
     connect(&m_scanner, &MediaScanner::videosDiscovered, this,
-            [this](const QList<Video> &videos) {
-        if (!m_databaseReady || videos.isEmpty()) return;
-        QString error;
-        if (!m_database.upsertVideos(videos, &error)) {
-            qWarning() << "Could not register scanned videos:" << error;
-            statusBar()->showMessage(error);
-            return;
-        }
-    });
+            &MainWindow::registerScannedVideos);
     connect(&m_scanner, &MediaScanner::finished, this, &MainWindow::showScanResult);
     connect(&m_scanner, &MediaScanner::progress, this, [this](int count) {
         statusBar()->showMessage(QStringLiteral("Scanning... %1 videos found").arg(count));
@@ -143,7 +146,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.19"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.20"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     const QString lightStyle = QStringLiteral(R"(
         QMainWindow, QWidget { background: #f5f7f8; color: #1d2930; }
@@ -674,6 +677,16 @@ void MainWindow::removeFolder()
     m_folderSelector->removeItem(m_folderSelector->currentIndex());
     m_currentFolder = m_folderSelector->currentText();
     saveFolders();
+
+    QString error;
+    const bool videosRemoved = removeVideosFromFolder(folder, &error);
+    refreshVideos();
+    refreshTags();
+    if (!videosRemoved) {
+        statusBar()->showMessage(QStringLiteral(
+            "Folder removed, but some video records could not be removed: %1").arg(error));
+        return;
+    }
     statusBar()->showMessage(QStringLiteral("Folder removed: %1").arg(folder));
 }
 
@@ -716,6 +729,29 @@ void MainWindow::refreshVideos()
         m_filterState.query, m_filterState.tagId, m_filterState.favoritesOnly,
         m_filterState.minPlayCount, m_filterState.duplicatesOnly);
     loadMoreVideos();
+}
+
+void MainWindow::registerScannedVideos(const QList<Video> &videos)
+{
+    if (!m_databaseReady || videos.isEmpty()) return;
+
+    QList<Video> registeredVideos;
+    registeredVideos.reserve(videos.size());
+    for (const Video &video : videos) {
+        for (const QString &folder : m_folders) {
+            if (isPathWithinFolder(video.filePath, folder)) {
+                registeredVideos.append(video);
+                break;
+            }
+        }
+    }
+    if (registeredVideos.isEmpty()) return;
+
+    QString error;
+    if (!m_database.upsertVideos(registeredVideos, &error)) {
+        qWarning() << "Could not register scanned videos:" << error;
+        statusBar()->showMessage(error);
+    }
 }
 
 void MainWindow::loadMoreVideos()
@@ -1006,6 +1042,41 @@ void MainWindow::showScanResult(int count, bool complete, const QStringList &err
     } else {
         statusBar()->showMessage(QStringLiteral("Scan complete: %1 videos discovered").arg(count));
     }
+}
+
+bool MainWindow::removeVideosFromFolder(const QString &folder, QString *error)
+{
+    if (!m_databaseReady) return true;
+
+    bool succeeded = true;
+    const QList<VideoLightItem> videos = m_database.searchVideosLight();
+    for (const VideoLightItem &video : videos) {
+        if (!isPathWithinFolder(video.filePath, folder)) continue;
+
+        bool stillMonitored = false;
+        for (const QString &registeredFolder : m_folders) {
+            if (isPathWithinFolder(video.filePath, registeredFolder)) {
+                stillMonitored = true;
+                break;
+            }
+        }
+        if (stillMonitored) continue;
+
+        QString deletionError;
+        if (!m_database.deleteVideo(video.filePath, &deletionError)) {
+            qWarning() << "Could not remove video from unregistered folder:" << deletionError;
+            if (succeeded && error) *error = deletionError;
+            succeeded = false;
+            continue;
+        }
+
+        const QString thumbnailPath = ThumbnailService::cachedPath(video.filePath);
+        if (QFileInfo::exists(thumbnailPath) && !QFile::remove(thumbnailPath)) {
+            qWarning() << "Could not remove thumbnail for unregistered video";
+        }
+        m_thumbnailPaths.remove(video.filePath);
+    }
+    return succeeded;
 }
 
 void MainWindow::removeMissingVideosFromAvailableFolders()

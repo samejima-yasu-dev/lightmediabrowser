@@ -7,8 +7,12 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QDir>
+#include <QFile>
+#include <QSettings>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest>
@@ -23,6 +27,7 @@ private slots:
     void tagDataImportAndExportActionsAreAvailable();
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
+    void removingFolderRemovesVideosNotCoveredByAnotherFolder();
 };
 
 void MainWindowSmokeTest::initTestCase()
@@ -112,6 +117,74 @@ void MainWindowSmokeTest::standardShortcutsAreRegistered()
         QVERIFY2(action, qPrintable(QStringLiteral("Missing shortcut action: %1").arg(objectName)));
         QCOMPARE(action->shortcut(), shortcut);
     }
+}
+
+void MainWindowSmokeTest::removingFolderRemovesVideosNotCoveredByAnotherFolder()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+
+    const QString removedFolder = temporaryDirectory.filePath(QStringLiteral("removed"));
+    const QString nestedFolder = QDir(removedFolder).filePath(QStringLiteral("nested"));
+    const QString keptFolder = temporaryDirectory.filePath(QStringLiteral("kept"));
+    QVERIFY(QDir().mkpath(nestedFolder));
+    QVERIFY(QDir().mkpath(keptFolder));
+
+    const QString removedVideoPath = QDir(removedFolder).filePath(QStringLiteral("removed.mp4"));
+    const QString nestedVideoPath = QDir(nestedFolder).filePath(QStringLiteral("nested.mp4"));
+    const QString keptVideoPath = QDir(keptFolder).filePath(QStringLiteral("kept.mp4"));
+    for (const QString &path : {removedVideoPath, nestedVideoPath, keptVideoPath}) {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+    }
+
+    QSettings settings;
+    settings.setValue(QStringLiteral("media/folders"),
+                      QStringList{removedFolder, nestedFolder, keptFolder});
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+        Video removedVideo;
+        removedVideo.filePath = removedVideoPath;
+        removedVideo.fileName = QStringLiteral("removed.mp4");
+        Video nestedVideo;
+        nestedVideo.filePath = nestedVideoPath;
+        nestedVideo.fileName = QStringLiteral("nested.mp4");
+        Video keptVideo;
+        keptVideo.filePath = keptVideoPath;
+        keptVideo.fileName = QStringLiteral("kept.mp4");
+        QVERIFY2(database.upsertVideos({removedVideo, nestedVideo, keptVideo}, &error),
+                 qPrintable(error));
+    }
+
+    MainWindow window;
+    auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
+    QVERIFY(videos);
+    QCOMPARE(videos->count(), 3);
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "removeFolder", Qt::DirectConnection));
+
+    QCOMPARE(videos->count(), 2);
+    QStringList visibleVideos;
+    for (int i = 0; i < videos->count(); ++i) {
+        visibleVideos.append(videos->item(i)->text().section(QLatin1Char('\n'), 0, 0));
+    }
+    QVERIFY(!visibleVideos.contains(QStringLiteral("removed.mp4")));
+    QVERIFY(visibleVideos.contains(QStringLiteral("nested.mp4")));
+    QVERIFY(visibleVideos.contains(QStringLiteral("kept.mp4")));
+
+    Video staleScanResult;
+    staleScanResult.filePath = removedVideoPath;
+    staleScanResult.fileName = QStringLiteral("removed.mp4");
+    const QList<Video> staleScanResults{staleScanResult};
+    QVERIFY(QMetaObject::invokeMethod(&window, "registerScannedVideos", Qt::DirectConnection,
+                                      Q_ARG(QList<Video>, staleScanResults)));
+    QVERIFY(QMetaObject::invokeMethod(&window, "refreshVideos", Qt::DirectConnection));
+    QCOMPARE(videos->count(), 2);
+
+    settings.remove(QStringLiteral("media/folders"));
 }
 
 QTEST_MAIN(MainWindowSmokeTest)

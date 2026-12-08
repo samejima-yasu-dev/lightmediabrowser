@@ -40,6 +40,7 @@ private slots:
     void exportTagData();
     void importTagData();
     void refreshVideos();
+    void registerScannedVideos(const QList<Video> &videos);
     void showDetails(QListWidgetItem *item);
     void playVideo(QListWidgetItem *item);
     void toggleFavorite();
@@ -56,6 +57,7 @@ private:
     void saveFolders() const;
     void loadMoreVideos();
     void generateVisibleThumbnails();
+    bool removeVideosFromFolder(const QString &folder, QString *error);
     void removeMissingVideosFromAvailableFolders();
     LibraryFilterState currentLibraryFilterState() const;
 
