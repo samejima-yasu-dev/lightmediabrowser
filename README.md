@@ -59,25 +59,27 @@ The application focuses on **managing your video collection**, rather than tryin
 
 ### Performance snapshot
 
-The following measurements were recorded on 2026-11-26 with LightMediaBrowser 0.0.17 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04, Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
+The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.0.20 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04, Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
 
 | Videos in database | Rows added in this step | Filename search (1 match) | Search count | Unfiltered 100-item page |
 | ---: | ---: | ---: | ---: | ---: |
-| 100 | 100 | 0.084 ms | 0.034 ms | 0.136 ms |
-| 1,000 | 900 | 0.168 ms | 0.124 ms | 0.820 ms |
-| 10,000 | 9,000 | 1.023 ms | 1.002 ms | 7.885 ms |
+| 100 | 100 | 0.082 ms | 0.038 ms | 0.136 ms |
+| 1,000 | 900 | 0.164 ms | 0.129 ms | 0.847 ms |
+| 10,000 | 9,000 | 1.027 ms | 0.997 ms | 8.017 ms |
+| 100,000 | 90,000 | 14.132 ms | 13.946 ms | 83.903 ms |
+| 1,000,000 | 900,000 | 142.463 ms | 141.538 ms | 774.754 ms |
 
-The actual folder scanner found all 10,000 files in 84 ms. Search and count figures are medians of 21 measured calls after a warm-up, using the application's `searchVideosLight` and `countVideosLight` database methods. Each filename query matched one item; the page query loaded up to 100 items.
+The actual folder scanner found all 1,000,000 files in 9.00 seconds. Search and count figures are medians of 21 measured calls after a warm-up, using the application's `searchVideosLight` and `countVideosLight` database methods. Each filename query matched one item; the page query loaded up to 100 items.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
-| First launch with a new, empty database | 161 ms | 148 MiB |
-| Empty database relaunch (5 runs, median) | 163 ms | 146 MiB median |
-| 10,000-video database (5 runs, median) | 163 ms | 161 MiB median; 171 MiB maximum |
+| First launch with a new, empty database | 168 ms | 148 MiB |
+| Empty database relaunch (5 runs, median) | 164 ms | 146 MiB median |
+| 1,000,000-video database (5 runs, median) | 164 ms | 161 MiB median; 171 MiB maximum |
 
 Startup time is measured from process launch until the application window is visible under X11/XWayland. RSS is the Linux process high-water mark, read two seconds after the window appears; it excludes child processes such as FFmpeg. The OS file cache was not cleared between runs.
 
-The dataset consists of one generated, one-second 640x360 MP4 based on the application icon, hard-linked under 10,000 unique names in 100 directories. It exercises file enumeration and database scaling, but does not represent 10,000 distinct video contents, codecs, or thumbnail decoding. Search uses the current filename/notes substring query with a single matching filename; these local results are not guarantees for other hardware or query patterns.
+The dataset consists of a generated, one-second 640x360 MP4 based on the application icon and byte-identical sample files, hard-linked under 1,000,000 unique names in 10,000 directories. To stay below the filesystem's per-file hard-link limit, each sample has at most 60,000 video paths. It exercises file enumeration and database scaling, but does not represent 1,000,000 distinct video contents, codecs, or thumbnail decoding. Search uses the current filename/notes substring query with a single matching filename; these local results are not guarantees for other hardware or query patterns.
 
 See [the benchmark guide](benchmarks/README.md) to reproduce the measurements. Generated media and per-run databases stay under the ignored `benchmarks/generated/` directory.
 
