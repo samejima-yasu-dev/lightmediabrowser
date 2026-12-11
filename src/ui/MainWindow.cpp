@@ -146,7 +146,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.20"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.21"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     const QString lightStyle = QStringLiteral(R"(
         QMainWindow, QWidget { background: #f5f7f8; color: #1d2930; }

@@ -292,7 +292,10 @@ def run_benchmark(arguments: argparse.Namespace) -> Path:
         "dataset": {
             "video_count": arguments.counts[-1],
             "sample_video": str(sample_video),
-            "description": "One one-second MP4 hard-linked under unique file names.",
+            "description": (
+                "Unique video paths hard-linked to byte-identical one-second MP4 samples, "
+                "with at most 60000 video paths per sample."
+            ),
         },
         "database": database_report,
         "startup": {

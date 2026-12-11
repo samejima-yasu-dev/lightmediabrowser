@@ -5,5 +5,6 @@
         <file alias="003_play_count.sql">migrations/003_play_count.sql</file>
         <file alias="004_indexes.sql">migrations/004_indexes.sql</file>
         <file alias="005_hierarchical_tags.sql">migrations/005_hierarchical_tags.sql</file>
+        <file alias="006_library_page_index.sql">migrations/006_library_page_index.sql</file>
     </qresource>
 </RCC>

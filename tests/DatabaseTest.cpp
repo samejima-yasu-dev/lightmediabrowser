@@ -24,6 +24,7 @@ private slots:
     void duplicateFilterMatchesFileSizeOrFileName();
     void futureSchemaVersionIsRejected();
     void initialSchemaMigratesToCurrentVersion();
+    void pageSortIndexMigratesExistingDatabase();
     void declaredCurrentSchemaMissingTablesIsRejected();
     void tagDataImportUpdatesMatchedVideoAndExportPreservesIt();
     void tagDataImportSkipsVideosWithDifferentPaths();
@@ -122,7 +123,7 @@ void DatabaseTest::futureSchemaVersionIsRejected()
         raw.setDatabaseName(databasePath);
         QVERIFY(raw.open());
         QSqlQuery query(raw);
-        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 6")));
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 7")));
         raw.close();
     }
     QSqlDatabase::removeDatabase(connectionName);
@@ -166,7 +167,7 @@ void DatabaseTest::initialSchemaMigratesToCurrentVersion()
         QSqlQuery version(verify);
         QVERIFY(version.exec(QStringLiteral("PRAGMA user_version")));
         QVERIFY(version.next());
-        QCOMPARE(version.value(0).toInt(), 5);
+        QCOMPARE(version.value(0).toInt(), 6);
 
         QSqlQuery tables(verify);
         QVERIFY(tables.exec(QStringLiteral("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('videos','categories','tags','video_tags')")));
@@ -176,6 +177,60 @@ void DatabaseTest::initialSchemaMigratesToCurrentVersion()
         QVERIFY(tableNames.contains(QStringLiteral("categories")));
         QVERIFY(tableNames.contains(QStringLiteral("tags")));
         QVERIFY(tableNames.contains(QStringLiteral("video_tags")));
+
+        QSqlQuery index(verify);
+        QVERIFY(index.exec(QStringLiteral(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_videos_library_page'")));
+        QVERIFY(index.next());
+        QVERIFY(index.value(0).toString().contains(
+            QStringLiteral("file_name COLLATE NOCASE, file_name")));
+        verify.close();
+    }
+    QSqlDatabase::removeDatabase(verifyConnectionName);
+    QCoreApplication::setApplicationName(previousName);
+}
+
+void DatabaseTest::pageSortIndexMigratesExistingDatabase()
+{
+    const QString previousName = QCoreApplication::applicationName();
+    QCoreApplication::setApplicationName(QStringLiteral("LightMediaBrowserPageIndexMigrationTest"));
+
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QVERIFY(QDir().mkpath(dataDir));
+    const QString databasePath = dataDir + QStringLiteral("/database.sqlite");
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+    }
+
+    const QString connectionName = QStringLiteral("page-index-migration-test");
+    {
+        QSqlDatabase raw = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+        raw.setDatabaseName(databasePath);
+        QVERIFY(raw.open());
+        QSqlQuery query(raw);
+        QVERIFY(query.exec(QStringLiteral("DROP INDEX IF EXISTS idx_videos_library_page")));
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 5")));
+        raw.close();
+    }
+    QSqlDatabase::removeDatabase(connectionName);
+
+    Database migrated;
+    QString error;
+    QVERIFY2(migrated.open(&error), qPrintable(error));
+    const QString verifyConnectionName = QStringLiteral("verify-page-index-migration-test");
+    {
+        QSqlDatabase verify = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), verifyConnectionName);
+        verify.setDatabaseName(databasePath);
+        QVERIFY(verify.open());
+        QSqlQuery index(verify);
+        QVERIFY(index.exec(QStringLiteral(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_videos_library_page'")));
+        QVERIFY(index.next());
+        QVERIFY(index.value(0).toString().contains(
+            QStringLiteral("file_name COLLATE NOCASE, file_name")));
         verify.close();
     }
     QSqlDatabase::removeDatabase(verifyConnectionName);
@@ -197,7 +252,7 @@ void DatabaseTest::declaredCurrentSchemaMissingTablesIsRejected()
         raw.setDatabaseName(databasePath);
         QVERIFY(raw.open());
         QSqlQuery query(raw);
-        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 5")));
+        QVERIFY(query.exec(QStringLiteral("PRAGMA user_version = 6")));
         raw.close();
     }
     QSqlDatabase::removeDatabase(connectionName);

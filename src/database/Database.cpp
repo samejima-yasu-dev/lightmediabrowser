@@ -287,7 +287,7 @@ bool Database::migrate(QString *error)
         return fail(QStringLiteral("Could not read database schema version: %1").arg(versionQuery.lastError().text()));
     }
     const int currentVersion = versionQuery.value(0).toInt();
-    if (currentVersion > 5) {
+    if (currentVersion > 6) {
         return fail(QStringLiteral("Database schema version %1 is newer than this application supports").arg(currentVersion));
     }
 
@@ -346,7 +346,8 @@ bool Database::migrate(QString *error)
         QStringLiteral(":/migrations/002_favorites.sql"),
         QStringLiteral(":/migrations/003_play_count.sql"),
         QStringLiteral(":/migrations/004_indexes.sql"),
-        QStringLiteral(":/migrations/005_hierarchical_tags.sql")
+        QStringLiteral(":/migrations/005_hierarchical_tags.sql"),
+        QStringLiteral(":/migrations/006_library_page_index.sql")
     };
     for (int i = currentVersion; i < migrations.size(); ++i) {
         QFile migration(migrations.at(i));
@@ -502,7 +503,9 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
     const bool hasText = !queryText.trimmed().isEmpty();
     QString sql = QStringLiteral(
         "WITH filtered AS (SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.is_favorite, v.play_count "
-        "FROM videos v WHERE 1=1");
+        "FROM videos v");
+    if (hasText) sql += QStringLiteral(" NOT INDEXED");
+    sql += QStringLiteral(" WHERE 1=1");
     if (tagId > 0) {
         sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
     }

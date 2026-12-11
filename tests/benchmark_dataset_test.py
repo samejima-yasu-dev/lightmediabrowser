@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -75,6 +76,22 @@ class BenchmarkDatasetTest(unittest.TestCase):
             video.write_bytes(sample_video.read_bytes())
             with self.assertRaises(ValueError):
                 validate_dataset(output_directory, 2)
+
+    def test_splits_large_datasets_across_multiple_hard_link_masters(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            output_directory = Path(temporary_directory) / "dataset"
+            with patch("benchmarks.generate_dataset.MAX_VIDEO_PATHS_PER_SAMPLE", 2):
+                video_directory, sample_video = generate_dataset(output_directory, 5)
+
+            samples = sorted(output_directory.glob("sample*.mp4"))
+            videos = list(video_directory.rglob("*.mp4"))
+            sample_inodes = {sample.stat().st_ino for sample in samples}
+
+            self.assertEqual(len(samples), 3)
+            self.assertEqual(len(videos), 5)
+            self.assertTrue(sample_video.is_file())
+            self.assertTrue(all(video.stat().st_ino in sample_inodes for video in videos))
+            self.assertEqual(validate_dataset(output_directory, 5), (video_directory, sample_video))
 
     def test_rejects_symbolic_links_instead_of_hard_links(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

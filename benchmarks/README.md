@@ -40,7 +40,7 @@ Each run gets unique `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_CACHE_HOME` di
 - **Scan:** one elapsed-time measurement from the application's `MediaScanner` over all generated paths.
 - **Database insertion:** transactional batches through `Database::upsertVideos`, matching each requested count (for example 100, then 900, 9,000, 90,000, and 900,000 records).
 - **Filename search and count:** the actual `Database::searchVideosLight` and `Database::countVideosLight` methods at each requested row count. Each query matches one unique filename. After one warm-up, the reported value is the median of 21 calls.
-- **Library page:** the median time to retrieve and materialize an unfiltered page of up to 100 rows, after one warm-up and 21 measured calls.
+- **Library page:** the median time to retrieve and materialize an unfiltered page of up to 100 rows using the schema-v6 filename-order index, after one warm-up and 21 measured calls. Text searches deliberately use a table scan to avoid SQLite choosing this ordering index for the leading-wildcard `LIKE` query.
 - **Startup:** time from immediately before process creation to its window becoming visible, so process creation time is included. The runner forces Qt's `xcb` platform so `xwininfo` can observe the window. It reports the first empty-database launch and five relaunch trials for empty and populated databases.
 - **Memory:** Linux `VmHWM` (peak RSS) read two seconds after the window becomes visible. It covers the app process, not child processes such as FFmpeg. The OS page cache is not cleared; the populated-database trials share one generated app-data directory, so thumbnail caches can warm between launches.
 

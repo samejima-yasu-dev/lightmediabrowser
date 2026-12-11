@@ -1,3 +1,4 @@
+import argparse
 import os
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from benchmarks.run_benchmark import (
+    _parse_counts,
     create_isolated_environment,
     create_run_directory,
     measure_application_startup,
@@ -18,6 +20,15 @@ from benchmarks.run_benchmark import (
 
 
 class BenchmarkRunnerTest(unittest.TestCase):
+    def test_accepts_one_million_video_benchmark_size(self):
+        self.assertEqual(_parse_counts("100,1000,10000,100000,1000000"), [
+            100, 1000, 10000, 100000, 1000000
+        ])
+
+    def test_rejects_benchmark_sizes_above_one_million(self):
+        with self.assertRaises(argparse.ArgumentTypeError):
+            _parse_counts("1000001")
+
     def test_creates_private_xdg_directories_without_changing_parent_environment(self):
         original_data_home = os.environ.get("XDG_DATA_HOME")
 

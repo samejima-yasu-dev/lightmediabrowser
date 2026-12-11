@@ -10,7 +10,7 @@ It is designed specifically for **video management** — scanning, browsing, sea
 
 **It is not a video player.** Play your files with the external player you prefer, such as VLC, mpv, or MPC-HC/BE.
 
-> **Status: 0.0.20**
+> **Status: 0.0.21**
 >
 > This release is under active development. The core workflow is usable, but features and internal architecture may change.
 
@@ -59,23 +59,27 @@ The application focuses on **managing your video collection**, rather than tryin
 
 ### Performance snapshot
 
-The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.0.20 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04, Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
+The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.0.21 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04, Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
 
-| Videos in database | Rows added in this step | Filename search (1 match) | Search count | Unfiltered 100-item page |
-| ---: | ---: | ---: | ---: | ---: |
-| 100 | 100 | 0.082 ms | 0.038 ms | 0.136 ms |
-| 1,000 | 900 | 0.164 ms | 0.129 ms | 0.847 ms |
-| 10,000 | 9,000 | 1.027 ms | 0.997 ms | 8.017 ms |
-| 100,000 | 90,000 | 14.132 ms | 13.946 ms | 83.903 ms |
-| 1,000,000 | 900,000 | 142.463 ms | 141.538 ms | 774.754 ms |
+| Videos in database | Rows added in this step | Batch insert | Filename search (1 match) | Search count | Unfiltered 100-item page |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 | 100 | 0.812 ms | 0.075 ms | 0.038 ms | 0.106 ms |
+| 1,000 | 900 | 5.245 ms | 0.167 ms | 0.130 ms | 0.112 ms |
+| 10,000 | 9,000 | 83.256 ms | 1.041 ms | 1.011 ms | 0.111 ms |
+| 100,000 | 90,000 | 776.167 ms | 14.418 ms | 14.356 ms | 0.103 ms |
+| 1,000,000 | 900,000 | 8,551.260 ms | 143.483 ms | 142.035 ms | 0.110 ms |
 
-The actual folder scanner found all 1,000,000 files in 9.00 seconds. Search and count figures are medians of 21 measured calls after a warm-up, using the application's `searchVideosLight` and `countVideosLight` database methods. Each filename query matched one item; the page query loaded up to 100 items.
+The actual folder scanner found all 1,000,000 files in 9.04 seconds. Batch insert is one transaction per row-count step. Search, count, and page figures are medians of 21 measured calls after a warm-up, using the application's `searchVideosLight` and `countVideosLight` database methods. Each filename query matched one item; the page query loaded up to 100 items.
+
+Schema version 6 adds an index matching the library's default filename order. At 1,000,000 rows, the unfiltered page fell from 774.754 ms to 0.110 ms compared with the previous run. The filename-substring search and count remain around 143 ms because they still scan the rows. The new index adds about 77 MiB to this database; the 900,000-row insert step took 8.55 seconds, versus 6.98 seconds before the index, so browsing speed comes with extra storage and write cost.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
-| First launch with a new, empty database | 168 ms | 148 MiB |
-| Empty database relaunch (5 runs, median) | 164 ms | 146 MiB median |
-| 1,000,000-video database (5 runs, median) | 164 ms | 161 MiB median; 171 MiB maximum |
+| First launch with a new, empty database | 170 ms | 148 MiB |
+| Empty database relaunch (5 runs, median) | 172 ms | 146 MiB median |
+| 1,000,000-video database (5 runs, median) | 182 ms | 161 MiB median; 172 MiB maximum |
+
+Upgrading a temporary copy of the previous schema-v5 one-million-video database took 754 ms until the window appeared, including the one-time index migration (one trial). The populated-database startup figure above is for a database that already has the index.
 
 Startup time is measured from process launch until the application window is visible under X11/XWayland. RSS is the Linux process high-water mark, read two seconds after the window appears; it excludes child processes such as FFmpeg. The OS file cache was not cleared between runs.
 
@@ -171,7 +175,7 @@ After a complete scan of an available registered folder, records and thumbnails 
 
 ## Project Status
 
-**Current version: 0.0.20**
+**Current version: 0.0.21**
 
 LightMediaBrowser is in early development.
 

@@ -24,7 +24,7 @@
 
 namespace
 {
-constexpr int MaximumVideoCount = 10'000;
+constexpr int MaximumVideoCount = 1'000'000;
 constexpr int SearchSamples = 21;
 constexpr int PageSize = 100;
 
