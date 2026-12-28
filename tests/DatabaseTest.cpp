@@ -21,6 +21,7 @@ private slots:
     void initTestCase();
     void batchUpsertAddsAndUpdatesVideos();
     void batchUpsertRollsBackWhenAnyVideoFails();
+    void literalSearchEscapesLikeMetacharacters();
     void duplicateFilterMatchesFileSizeOrFileName();
     void futureSchemaVersionIsRejected();
     void initialSchemaMigratesToCurrentVersion();
@@ -106,6 +107,58 @@ void DatabaseTest::batchUpsertRollsBackWhenAnyVideoFails()
     QVERIFY(!database.upsertVideos({valid, invalid}, &error));
     QVERIFY(!error.isEmpty());
     QCOMPARE(database.countVideosLight(marker), 0);
+}
+
+void DatabaseTest::literalSearchEscapesLikeMetacharacters()
+{
+    Database database;
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QString suffix = QUuid::createUuid().toString(QUuid::WithoutBraces);
+
+    Video literalPercent;
+    literalPercent.filePath = temporaryDirectory.filePath(QStringLiteral("literal-percent.mp4"));
+    literalPercent.fileName = QStringLiteral("literal%marker-%1.mp4").arg(suffix);
+    Video percentWildcardMatch;
+    percentWildcardMatch.filePath = temporaryDirectory.filePath(QStringLiteral("percent-wildcard.mp4"));
+    percentWildcardMatch.fileName = QStringLiteral("literalXmarker-%1.mp4").arg(suffix);
+    Video literalUnderscore;
+    literalUnderscore.filePath = temporaryDirectory.filePath(QStringLiteral("literal-underscore.mp4"));
+    literalUnderscore.fileName = QStringLiteral("literal_marker-%1.mp4").arg(suffix);
+    Video underscoreWildcardMatch;
+    underscoreWildcardMatch.filePath = temporaryDirectory.filePath(QStringLiteral("underscore-wildcard.mp4"));
+    underscoreWildcardMatch.fileName = QStringLiteral("literalXmarker-%1.mp4").arg(suffix);
+    Video literalBackslash;
+    literalBackslash.filePath = temporaryDirectory.filePath(QStringLiteral("literal-backslash.mp4"));
+    literalBackslash.fileName = QStringLiteral("literal\\marker-%1.mp4").arg(suffix);
+    Video backslashEscapeMatch;
+    backslashEscapeMatch.filePath = temporaryDirectory.filePath(QStringLiteral("backslash-escape-match.mp4"));
+    backslashEscapeMatch.fileName = QStringLiteral("literalmarker-%1.mp4").arg(suffix);
+
+    QVERIFY2(database.upsertVideos(
+                 {literalPercent, percentWildcardMatch, literalUnderscore, underscoreWildcardMatch,
+                  literalBackslash, backslashEscapeMatch},
+                 &error),
+             qPrintable(error));
+
+    const QList<QPair<QString, QString>> searches = {
+        {QStringLiteral("literal%marker-%1").arg(suffix), literalPercent.fileName},
+        {QStringLiteral("literal_marker-%1").arg(suffix), literalUnderscore.fileName},
+        {QStringLiteral("literal\\marker-%1").arg(suffix), literalBackslash.fileName},
+    };
+    for (const auto &[query, expectedFileName] : searches) {
+        const QList<VideoLightItem> lightResults = database.searchVideosLight(query);
+        QCOMPARE(lightResults.size(), 1);
+        QCOMPARE(lightResults.first().fileName, expectedFileName);
+        QCOMPARE(database.countVideosLight(query), 1);
+
+        const QList<Video> results = database.searchVideos(query);
+        QCOMPARE(results.size(), 1);
+        QCOMPARE(results.first().fileName, expectedFileName);
+    }
 }
 
 void DatabaseTest::futureSchemaVersionIsRejected()

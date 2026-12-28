@@ -29,6 +29,7 @@ private slots:
     void tagDataImportAndExportActionsAreAvailable();
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
+    void removingFolderPreservesVideoCoveredBySymlinkAlias();
     void removingFolderRemovesVideosNotCoveredByAnotherFolder();
 };
 
@@ -190,6 +191,61 @@ void MainWindowSmokeTest::standardShortcutsAreRegistered()
         QVERIFY2(action, qPrintable(QStringLiteral("Missing shortcut action: %1").arg(objectName)));
         QCOMPARE(action->shortcut(), shortcut);
     }
+}
+
+void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()
+{
+#if !defined(Q_OS_UNIX)
+    QSKIP("Symbolic-link directory coverage is tested on Unix platforms.");
+#else
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+
+    const QString realFolder = temporaryDirectory.filePath(QStringLiteral("real"));
+    const QString symlinkFolder = temporaryDirectory.filePath(QStringLiteral("alias"));
+    QVERIFY(QDir().mkpath(realFolder));
+    const QString realVideoPath = QDir(realFolder).filePath(QStringLiteral("shared.mp4"));
+    QFile videoFile(realVideoPath);
+    QVERIFY(videoFile.open(QIODevice::WriteOnly));
+    videoFile.close();
+    QVERIFY(QFile::link(realFolder, symlinkFolder));
+
+    const QString symlinkVideoPath = QDir(symlinkFolder).filePath(QStringLiteral("shared.mp4"));
+    QVERIFY(QFile::exists(symlinkVideoPath));
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+        Video video;
+        video.filePath = symlinkVideoPath;
+        video.fileName = QStringLiteral("shared.mp4");
+        video.favorite = true;
+        QVERIFY2(database.upsertVideos({video}, &error), qPrintable(error));
+    }
+
+    QSettings settings;
+    const QString foldersKey = QStringLiteral("media/folders");
+    const bool hadFolders = settings.contains(foldersKey);
+    const QVariant previousFolders = settings.value(foldersKey);
+    settings.setValue(foldersKey, QStringList{symlinkFolder, realFolder});
+
+    MainWindow window;
+    auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
+    const bool foundVideoList = videos;
+    const int initialVideoCount = videos ? videos->count() : 0;
+    const bool removedFolder = videos
+        && QMetaObject::invokeMethod(&window, "removeFolder", Qt::DirectConnection);
+    const int remainingVideoCount = videos ? videos->count() : 0;
+
+    if (hadFolders) settings.setValue(foldersKey, previousFolders);
+    else settings.remove(foldersKey);
+
+    QVERIFY(foundVideoList);
+    QCOMPARE(initialVideoCount, 1);
+    QVERIFY(removedFolder);
+    QCOMPARE(remainingVideoCount, 1);
+#endif
 }
 
 void MainWindowSmokeTest::removingFolderRemovesVideosNotCoveredByAnotherFolder()

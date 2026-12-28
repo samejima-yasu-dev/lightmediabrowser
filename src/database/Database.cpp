@@ -56,6 +56,14 @@ QString tagKey(const QString &category, const QString &name)
     return category + QChar::Null + name;
 }
 
+QString likeContainsPattern(QString text)
+{
+    text.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
+    text.replace(QLatin1Char('%'), QStringLiteral("\\%"));
+    text.replace(QLatin1Char('_'), QStringLiteral("\\_"));
+    return QStringLiteral("%") + text + QLatin1Char('%');
+}
+
 bool parseTagData(const QJsonDocument &document, ParsedTagData *data, QString *error)
 {
     if (!data) return setError(error, QStringLiteral("Tag data output is unavailable."));
@@ -509,7 +517,9 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
     if (tagId > 0) {
         sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
     }
-    if (hasText) sql += QStringLiteral(" AND (v.file_name LIKE ? OR v.note LIKE ?)");
+    if (hasText) {
+        sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
+    }
     if (favoritesOnly) sql += QStringLiteral(" AND v.is_favorite=1");
     if (minPlayCount > 0) sql += QStringLiteral(" AND v.play_count>=?");
     sql += QStringLiteral(")");
@@ -534,7 +544,7 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
     query.prepare(sql);
     if (tagId > 0) query.addBindValue(tagId);
     if (hasText) {
-        const QString pattern = QStringLiteral("%%1%").arg(queryText.trimmed());
+        const QString pattern = likeContainsPattern(queryText.trimmed());
         query.addBindValue(pattern);
         query.addBindValue(pattern);
     }
@@ -572,7 +582,9 @@ int Database::countVideosLight(const QString &queryText, qint64 tagId, bool favo
     if (tagId > 0) {
         sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
     }
-    if (hasText) sql += QStringLiteral(" AND (v.file_name LIKE ? OR v.note LIKE ?)");
+    if (hasText) {
+        sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
+    }
     if (favoritesOnly) sql += QStringLiteral(" AND v.is_favorite=1");
     if (minPlayCount > 0) sql += QStringLiteral(" AND v.play_count>=?");
     sql += QStringLiteral(")");
@@ -592,7 +604,7 @@ int Database::countVideosLight(const QString &queryText, qint64 tagId, bool favo
     query.prepare(sql);
     if (tagId > 0) query.addBindValue(tagId);
     if (hasText) {
-        const QString pattern = QStringLiteral("%%1%").arg(queryText.trimmed());
+        const QString pattern = likeContainsPattern(queryText.trimmed());
         query.addBindValue(pattern);
         query.addBindValue(pattern);
     }
@@ -617,12 +629,14 @@ QList<Video> Database::searchVideos(const QString &queryText, qint64 tagId) cons
             "SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.duration_ms, v.width, v.height, "
             "v.video_codec, v.audio_codec, v.container_format, v.rating, v.note, v.is_favorite, v.play_count FROM videos v WHERE 1=1");
         if (tagId > 0) sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
-        if (hasText) sql += QStringLiteral(" AND (v.file_name LIKE ? OR v.note LIKE ?)");
+        if (hasText) {
+            sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
+        }
         sql += QStringLiteral(" ORDER BY v.file_name");
         query.prepare(sql);
         if (tagId > 0) query.addBindValue(tagId);
         if (hasText) {
-            const QString pattern = QStringLiteral("%%1%").arg(queryText.trimmed());
+            const QString pattern = likeContainsPattern(queryText.trimmed());
             query.addBindValue(pattern);
             query.addBindValue(pattern);
         }

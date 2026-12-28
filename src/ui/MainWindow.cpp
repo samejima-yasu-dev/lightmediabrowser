@@ -57,8 +57,14 @@ QString defaultTagDataFilePath()
 
 bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
 {
-    const QString absoluteFilePath = QDir::cleanPath(QFileInfo(filePath).absoluteFilePath());
-    const QString absoluteFolderPath = QDir::cleanPath(QFileInfo(folderPath).absoluteFilePath());
+    const QFileInfo fileInfo(filePath);
+    const QFileInfo folderInfo(folderPath);
+    const QString canonicalFilePath = fileInfo.canonicalFilePath();
+    const QString canonicalFolderPath = folderInfo.canonicalFilePath();
+    const QString absoluteFilePath = QDir::cleanPath(
+        canonicalFilePath.isEmpty() ? fileInfo.absoluteFilePath() : canonicalFilePath);
+    const QString absoluteFolderPath = QDir::cleanPath(
+        canonicalFolderPath.isEmpty() ? folderInfo.absoluteFilePath() : canonicalFolderPath);
     const QString relativePath = QDir::fromNativeSeparators(
         QDir(absoluteFolderPath).relativeFilePath(absoluteFilePath));
     return relativePath != QStringLiteral("..")
