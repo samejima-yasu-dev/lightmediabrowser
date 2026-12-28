@@ -24,6 +24,8 @@ class MainWindowSmokeTest : public QObject
 private slots:
     void initTestCase();
     void startupAndFilterControlsAreWired();
+    void themeSelectionAppliesAndPersists();
+    void legacyThemeSettingIsPreserved();
     void tagDataImportAndExportActionsAreAvailable();
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
@@ -74,6 +76,77 @@ void MainWindowSmokeTest::startupAndFilterControlsAreWired()
     QCOMPARE(duplicateFilter->currentIndex(), 1);
     QCOMPARE(sort->currentIndex(), 2);
     QCOMPARE(plays->value(), 1);
+}
+
+void MainWindowSmokeTest::themeSelectionAppliesAndPersists()
+{
+    QSettings settings;
+    const QString themeKey = QStringLiteral("ui/theme");
+    const QString legacyThemeKey = QStringLiteral("ui/darkTheme");
+    const bool hadTheme = settings.contains(themeKey);
+    const QVariant previousTheme = settings.value(themeKey);
+    const bool hadLegacyTheme = settings.contains(legacyThemeKey);
+    const QVariant previousLegacyTheme = settings.value(legacyThemeKey);
+    settings.remove(themeKey);
+    settings.remove(legacyThemeKey);
+
+    {
+        MainWindow window;
+        auto *theme = window.findChild<QComboBox *>(QStringLiteral("themeCombo"));
+        QVERIFY(theme);
+        QCOMPARE(theme->count(), 4);
+        QCOMPARE(theme->currentData().toString(), QStringLiteral("dark"));
+        QVERIFY(window.styleSheet().contains(QStringLiteral("#171a1d")));
+
+        for (const QString &themeId : {QStringLiteral("light"),
+                                        QStringLiteral("warm"),
+                                        QStringLiteral("ocean")}) {
+            const int themeIndex = theme->findData(themeId);
+            QVERIFY(themeIndex >= 0);
+            theme->setCurrentIndex(themeIndex);
+            QCOMPARE(theme->currentData().toString(), themeId);
+            QCOMPARE(settings.value(themeKey).toString(), themeId);
+            QVERIFY(!window.styleSheet().contains(QStringLiteral("{{")));
+        }
+
+        QCOMPARE(settings.value(themeKey).toString(), QStringLiteral("ocean"));
+        QVERIFY(window.styleSheet().contains(QStringLiteral("#101a28")));
+    }
+
+    {
+        MainWindow window;
+        auto *theme = window.findChild<QComboBox *>(QStringLiteral("themeCombo"));
+        QVERIFY(theme);
+        QCOMPARE(theme->currentData().toString(), QStringLiteral("ocean"));
+    }
+
+    if (hadTheme) settings.setValue(themeKey, previousTheme);
+    else settings.remove(themeKey);
+    if (hadLegacyTheme) settings.setValue(legacyThemeKey, previousLegacyTheme);
+    else settings.remove(legacyThemeKey);
+}
+
+void MainWindowSmokeTest::legacyThemeSettingIsPreserved()
+{
+    QSettings settings;
+    const QString themeKey = QStringLiteral("ui/theme");
+    const QString legacyThemeKey = QStringLiteral("ui/darkTheme");
+    const bool hadTheme = settings.contains(themeKey);
+    const QVariant previousTheme = settings.value(themeKey);
+    const bool hadLegacyTheme = settings.contains(legacyThemeKey);
+    const QVariant previousLegacyTheme = settings.value(legacyThemeKey);
+    settings.remove(themeKey);
+    settings.setValue(legacyThemeKey, false);
+
+    MainWindow window;
+    auto *theme = window.findChild<QComboBox *>(QStringLiteral("themeCombo"));
+    QVERIFY(theme);
+    QCOMPARE(theme->currentData().toString(), QStringLiteral("light"));
+
+    if (hadTheme) settings.setValue(themeKey, previousTheme);
+    else settings.remove(themeKey);
+    if (hadLegacyTheme) settings.setValue(legacyThemeKey, previousLegacyTheme);
+    else settings.remove(legacyThemeKey);
 }
 
 void MainWindowSmokeTest::tagDataImportAndExportActionsAreAvailable()

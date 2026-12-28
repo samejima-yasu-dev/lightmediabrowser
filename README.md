@@ -16,7 +16,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 
 ![LightMediaBrowser quick tour using synthetic sample videos](assets/lightmediabrowser-quick-tour.gif)
 
-> **Status: 0.0.21**
+> **Status: 0.0.22**
 >
 > The core workflow is usable and the application is under active development. Features and internal architecture may change.
 
@@ -37,7 +37,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 * Select a video to load its media details in the background and see three scene previews sampled across its duration.
 * Generate missing thumbnails for the whole library from the toolbar. Progress and cancellation are available while the application remains usable.
 * Bulk thumbnail generation uses up to two workers and skips valid cached thumbnails. The **Thumbnail Threads: Limited / Unlimited** setting applies to other thumbnail jobs, not the bulk queue.
-* Switch between dark and light themes; the selected theme is saved.
+* Choose between Dark, Light, Ocean, and Warm themes; your selection is saved for the next launch.
 
 ### Search, Filter, and Organize
 
@@ -121,7 +121,7 @@ After a complete scan, records and cached thumbnails for files no longer found i
 
 ## Project Status
 
-**Current version: 0.0.21.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
+**Current version: 0.0.22.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
 
 ```text
 Add folder

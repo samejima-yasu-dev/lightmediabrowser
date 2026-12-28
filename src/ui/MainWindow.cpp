@@ -41,7 +41,6 @@
 #include <QScrollArea>
 #include <QCheckBox>
 #include <QDialogButtonBox>
-#include <QPalette>
 #include <QPixmap>
 #include <QProgressBar>
 #include <QPushButton>
@@ -65,6 +64,174 @@ bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
     return relativePath != QStringLiteral("..")
         && !relativePath.startsWith(QStringLiteral("../"))
         && !QDir::isAbsolutePath(relativePath);
+}
+
+QMap<QString, QString> themeColors(const QString &themeId)
+{
+    if (themeId == QStringLiteral("light")) {
+        return {
+            {QStringLiteral("{{window}}"), QStringLiteral("#f5f7f8")},
+            {QStringLiteral("{{text}}"), QStringLiteral("#1d2930")},
+            {QStringLiteral("{{toolbar}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{border}}"), QStringLiteral("#d7e0e3")},
+            {QStringLiteral("{{button}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{buttonText}}"), QStringLiteral("#1d2930")},
+            {QStringLiteral("{{buttonBorder}}"), QStringLiteral("#b9c8cd")},
+            {QStringLiteral("{{buttonHover}}"), QStringLiteral("#eaf4f2")},
+            {QStringLiteral("{{pressed}}"), QStringLiteral("#2a9d8f")},
+            {QStringLiteral("{{input}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{inputBorder}}"), QStringLiteral("#b9c8cd")},
+            {QStringLiteral("{{inputSelection}}"), QStringLiteral("#b8e0d8")},
+            {QStringLiteral("{{panel}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{hover}}"), QStringLiteral("#edf5f4")},
+            {QStringLiteral("{{accent}}"), QStringLiteral("#2a9d8f")},
+            {QStringLiteral("{{accentText}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{treeSelection}}"), QStringLiteral("#2a9d8f")},
+            {QStringLiteral("{{muted}}"), QStringLiteral("#52636a")},
+            {QStringLiteral("{{listBackground}}"), QStringLiteral("#f5f7f8")},
+            {QStringLiteral("{{surface}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{surfaceText}}"), QStringLiteral("#1d2930")},
+            {QStringLiteral("{{surfaceBorder}}"), QStringLiteral("#d7e0e3")},
+            {QStringLiteral("{{surfaceHover}}"), QStringLiteral("#edf5f4")},
+            {QStringLiteral("{{listSelection}}"), QStringLiteral("#d8eee9")},
+            {QStringLiteral("{{listSelectionText}}"), QStringLiteral("#1d2930")},
+            {QStringLiteral("{{details}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{detailsText}}"), QStringLiteral("#33454d")},
+            {QStringLiteral("{{thumbnail}}"), QStringLiteral("#edf1f2")},
+        };
+    }
+    if (themeId == QStringLiteral("ocean")) {
+        return {
+            {QStringLiteral("{{window}}"), QStringLiteral("#101a28")},
+            {QStringLiteral("{{text}}"), QStringLiteral("#e4edf6")},
+            {QStringLiteral("{{toolbar}}"), QStringLiteral("#172538")},
+            {QStringLiteral("{{border}}"), QStringLiteral("#30445a")},
+            {QStringLiteral("{{button}}"), QStringLiteral("#22354a")},
+            {QStringLiteral("{{buttonText}}"), QStringLiteral("#e4edf6")},
+            {QStringLiteral("{{buttonBorder}}"), QStringLiteral("#30445a")},
+            {QStringLiteral("{{buttonHover}}"), QStringLiteral("#2c435a")},
+            {QStringLiteral("{{pressed}}"), QStringLiteral("#176b83")},
+            {QStringLiteral("{{input}}"), QStringLiteral("#0b1420")},
+            {QStringLiteral("{{inputBorder}}"), QStringLiteral("#30445a")},
+            {QStringLiteral("{{inputSelection}}"), QStringLiteral("#24546a")},
+            {QStringLiteral("{{panel}}"), QStringLiteral("#172538")},
+            {QStringLiteral("{{hover}}"), QStringLiteral("#25394e")},
+            {QStringLiteral("{{accent}}"), QStringLiteral("#55c9e8")},
+            {QStringLiteral("{{accentText}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{treeSelection}}"), QStringLiteral("#176b83")},
+            {QStringLiteral("{{muted}}"), QStringLiteral("#a2b5c8")},
+            {QStringLiteral("{{listBackground}}"), QStringLiteral("#0b1420")},
+            {QStringLiteral("{{surface}}"), QStringLiteral("#1c2c40")},
+            {QStringLiteral("{{surfaceText}}"), QStringLiteral("#e4edf6")},
+            {QStringLiteral("{{surfaceBorder}}"), QStringLiteral("#30445a")},
+            {QStringLiteral("{{surfaceHover}}"), QStringLiteral("#263b50")},
+            {QStringLiteral("{{listSelection}}"), QStringLiteral("#21485a")},
+            {QStringLiteral("{{listSelectionText}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{details}}"), QStringLiteral("#172538")},
+            {QStringLiteral("{{detailsText}}"), QStringLiteral("#d4e0eb")},
+            {QStringLiteral("{{thumbnail}}"), QStringLiteral("#22354a")},
+        };
+    }
+    if (themeId == QStringLiteral("warm")) {
+        return {
+            {QStringLiteral("{{window}}"), QStringLiteral("#f5f0e7")},
+            {QStringLiteral("{{text}}"), QStringLiteral("#332d27")},
+            {QStringLiteral("{{toolbar}}"), QStringLiteral("#eee6d9")},
+            {QStringLiteral("{{border}}"), QStringLiteral("#ddd1c1")},
+            {QStringLiteral("{{button}}"), QStringLiteral("#fffaf2")},
+            {QStringLiteral("{{buttonText}}"), QStringLiteral("#332d27")},
+            {QStringLiteral("{{buttonBorder}}"), QStringLiteral("#ddd1c1")},
+            {QStringLiteral("{{buttonHover}}"), QStringLiteral("#f4eadb")},
+            {QStringLiteral("{{pressed}}"), QStringLiteral("#9d5c3b")},
+            {QStringLiteral("{{input}}"), QStringLiteral("#fffdf8")},
+            {QStringLiteral("{{inputBorder}}"), QStringLiteral("#ddd1c1")},
+            {QStringLiteral("{{inputSelection}}"), QStringLiteral("#ead3b8")},
+            {QStringLiteral("{{panel}}"), QStringLiteral("#fffaf2")},
+            {QStringLiteral("{{hover}}"), QStringLiteral("#f3e8d7")},
+            {QStringLiteral("{{accent}}"), QStringLiteral("#a96642")},
+            {QStringLiteral("{{accentText}}"), QStringLiteral("#ffffff")},
+            {QStringLiteral("{{treeSelection}}"), QStringLiteral("#9d5c3b")},
+            {QStringLiteral("{{muted}}"), QStringLiteral("#746658")},
+            {QStringLiteral("{{listBackground}}"), QStringLiteral("#f1eadd")},
+            {QStringLiteral("{{surface}}"), QStringLiteral("#fffdf8")},
+            {QStringLiteral("{{surfaceText}}"), QStringLiteral("#332d27")},
+            {QStringLiteral("{{surfaceBorder}}"), QStringLiteral("#e2d7c8")},
+            {QStringLiteral("{{surfaceHover}}"), QStringLiteral("#f3e8d7")},
+            {QStringLiteral("{{listSelection}}"), QStringLiteral("#ead3b8")},
+            {QStringLiteral("{{listSelectionText}}"), QStringLiteral("#332d27")},
+            {QStringLiteral("{{details}}"), QStringLiteral("#fffaf2")},
+            {QStringLiteral("{{detailsText}}"), QStringLiteral("#493d32")},
+            {QStringLiteral("{{thumbnail}}"), QStringLiteral("#f0e7d9")},
+        };
+    }
+    return {
+        {QStringLiteral("{{window}}"), QStringLiteral("#171a1d")},
+        {QStringLiteral("{{text}}"), QStringLiteral("#e7eceb")},
+        {QStringLiteral("{{toolbar}}"), QStringLiteral("#202529")},
+        {QStringLiteral("{{border}}"), QStringLiteral("#343b3f")},
+        {QStringLiteral("{{button}}"), QStringLiteral("#2b3335")},
+        {QStringLiteral("{{buttonText}}"), QStringLiteral("#f2f6f5")},
+        {QStringLiteral("{{buttonBorder}}"), QStringLiteral("#465354")},
+        {QStringLiteral("{{buttonHover}}"), QStringLiteral("#30393b")},
+        {QStringLiteral("{{pressed}}"), QStringLiteral("#1f8a78")},
+        {QStringLiteral("{{input}}"), QStringLiteral("#121517")},
+        {QStringLiteral("{{inputBorder}}"), QStringLiteral("#3a4546")},
+        {QStringLiteral("{{inputSelection}}"), QStringLiteral("#1f8a78")},
+        {QStringLiteral("{{panel}}"), QStringLiteral("#1d2225")},
+        {QStringLiteral("{{hover}}"), QStringLiteral("#2b3435")},
+        {QStringLiteral("{{accent}}"), QStringLiteral("#43c6a8")},
+        {QStringLiteral("{{accentText}}"), QStringLiteral("#ffffff")},
+        {QStringLiteral("{{treeSelection}}"), QStringLiteral("#1f8a78")},
+        {QStringLiteral("{{muted}}"), QStringLiteral("#9caead")},
+        {QStringLiteral("{{listBackground}}"), QStringLiteral("#121517")},
+        {QStringLiteral("{{surface}}"), QStringLiteral("#242a2d")},
+        {QStringLiteral("{{surfaceText}}"), QStringLiteral("#e7eceb")},
+        {QStringLiteral("{{surfaceBorder}}"), QStringLiteral("#343d3f")},
+        {QStringLiteral("{{surfaceHover}}"), QStringLiteral("#2c3536")},
+        {QStringLiteral("{{listSelection}}"), QStringLiteral("#23443e")},
+        {QStringLiteral("{{listSelectionText}}"), QStringLiteral("#ffffff")},
+        {QStringLiteral("{{details}}"), QStringLiteral("#1d2225")},
+        {QStringLiteral("{{detailsText}}"), QStringLiteral("#dce5e3")},
+        {QStringLiteral("{{thumbnail}}"), QStringLiteral("#242a2d")},
+    };
+}
+
+QString themeStyleSheet(const QString &themeId)
+{
+    QString style = QStringLiteral(R"(
+        QMainWindow, QWidget { background: {{window}}; color: {{text}}; }
+        QToolBar { background: {{toolbar}}; border: 0; border-bottom: 1px solid {{border}}; spacing: 5px; padding: 9px 8px; }
+        QToolButton, QPushButton { color: {{buttonText}}; background: {{button}}; border: 1px solid {{buttonBorder}}; border-radius: 6px; padding: 7px 8px; }
+        QToolButton:hover { background: {{buttonHover}}; border-color: {{accent}}; }
+        QToolButton:pressed { background: {{pressed}}; border-color: {{accent}}; color: {{accentText}}; }
+        QPushButton:hover { background: {{buttonHover}}; border-color: {{accent}}; }
+        QPushButton:pressed { background: {{pressed}}; border-color: {{accent}}; color: {{accentText}}; }
+        QComboBox, QLineEdit { background: {{input}}; border: 1px solid {{inputBorder}}; border-radius: 6px; padding: 8px; color: {{text}}; selection-background-color: {{inputSelection}}; }
+        QSpinBox { background: {{input}}; border: 1px solid {{inputBorder}}; border-radius: 6px; padding: 4px 6px; color: {{text}}; selection-background-color: {{inputSelection}}; }
+        QComboBox:hover, QLineEdit:focus { border-color: {{accent}}; }
+        QComboBox QAbstractItemView { background: {{panel}}; color: {{text}}; selection-background-color: {{treeSelection}}; }
+        QProgressBar { background: {{input}}; border: 1px solid {{border}}; border-radius: 4px; color: {{text}}; text-align: center; }
+        QProgressBar::chunk { background: {{accent}}; }
+        QSplitter::handle { background: {{border}}; }
+        QTreeWidget { background: {{panel}}; border: 0; padding: 10px 7px; outline: 0; }
+        QTreeWidget::item { height: 32px; padding: 4px 8px; border-radius: 5px; }
+        QTreeWidget::item:hover { background: {{hover}}; }
+        QTreeWidget::item:selected { background: {{treeSelection}}; color: {{accentText}}; }
+        QHeaderView::section { background: {{panel}}; color: {{muted}}; border: 0; padding: 8px; font-weight: 600; }
+        QListWidget { background: {{listBackground}}; border: 0; padding: %1px; outline: 0; }
+        QListWidget::item { background: {{surface}}; border: 1px solid {{surfaceBorder}}; border-radius: 8px; color: {{surfaceText}}; padding: 8px; }
+        QListWidget::item:hover { background: {{surfaceHover}}; border-color: {{accent}}; }
+        QListWidget::item:selected { background: {{listSelection}}; border: 2px solid {{accent}}; color: {{listSelectionText}}; }
+        QWidget#detailsPanel { background: {{details}}; border-left: 1px solid {{border}}; color: {{detailsText}}; }
+        QLabel#sceneThumbnail { background: {{thumbnail}}; border: 1px solid {{border}}; color: {{muted}}; }
+        QScrollArea#detailsScroll { border: 0; }
+        QStatusBar { background: {{toolbar}}; color: {{muted}}; border-top: 1px solid {{border}}; }
+    )").arg(VideoListVerticalPadding);
+    const QMap<QString, QString> colors = themeColors(themeId);
+    for (auto it = colors.cbegin(); it != colors.cend(); ++it) {
+        style.replace(it.key(), it.value());
+    }
+    return style;
 }
 }
 
@@ -146,56 +313,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.21"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.22"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
-    const QString lightStyle = QStringLiteral(R"(
-        QMainWindow, QWidget { background: #f5f7f8; color: #1d2930; }
-        QToolBar { background: #ffffff; border: 0; border-bottom: 1px solid #d7e0e3; spacing: 5px; padding: 9px 8px; }
-        QToolButton { color: #1d2930; background: #ffffff; border: 1px solid #b9c8cd; border-radius: 6px; padding: 7px 8px; }
-        QToolButton:hover { background: #eaf4f2; border-color: #2a9d8f; }
-        QToolButton:pressed { background: #2a9d8f; border-color: #237f74; color: #ffffff; }
-        QComboBox, QLineEdit { background: #ffffff; border: 1px solid #b9c8cd; border-radius: 6px; padding: 8px 8px; color: #1d2930; selection-background-color: #b8e0d8; }
-        QComboBox:hover, QLineEdit:focus { border-color: #2a9d8f; }
-        QSplitter::handle { background: #d7e0e3; }
-        QTreeWidget { background: #ffffff; border: 0; padding: 10px 7px; outline: 0; }
-        QTreeWidget::item { height: 32px; padding: 4px 8px; border-radius: 5px; }
-        QTreeWidget::item:hover { background: #edf5f4; }
-        QTreeWidget::item:selected { background: #2a9d8f; color: #ffffff; }
-        QHeaderView::section { background: #ffffff; color: #52636a; border: 0; padding: 8px; font-weight: 600; }
-        QListWidget { background: #f5f7f8; border: 0; padding: %1px; outline: 0; }
-        QListWidget::item { background: #ffffff; border: 1px solid #d7e0e3; border-radius: 8px; color: #1d2930; padding: 8px; }
-        QListWidget::item:hover { background: #edf5f4; border-color: #2a9d8f; }
-        QListWidget::item:selected { background: #d8eee9; border: 2px solid #2a9d8f; color: #1d2930; }
-        QWidget#detailsPanel { background: #ffffff; border-left: 1px solid #d7e0e3; color: #33454d; }
-        QLabel#sceneThumbnail { background: #edf1f2; border: 1px solid #d7e0e3; color: #52636a; }
-        QScrollArea#detailsScroll { border: 0; }
-        QStatusBar { background: #ffffff; color: #52636a; border-top: 1px solid #d7e0e3; }
-    )").arg(VideoListVerticalPadding);
-    const QString darkStyle = QStringLiteral(R"(
-        QMainWindow, QWidget { background: #171a1d; color: #e7eceb; }
-        QToolBar { background: #202529; border-bottom-color: #343b3f; }
-        QToolButton { color: #f2f6f5; background: #2b3335; border-color: #465354; }
-        QToolButton:hover { background: #30393b; border-color: #43c6a8; }
-        QToolButton:pressed { background: #1f8a78; border-color: #43c6a8; color: #ffffff; }
-        QComboBox, QLineEdit { background: #121517; border-color: #3a4546; color: #f2f6f5; selection-background-color: #1f8a78; }
-        QComboBox:hover, QLineEdit:focus { border-color: #43c6a8; }
-        QSplitter::handle { background: #343b3f; }
-        QTreeWidget, QHeaderView::section { background: #1d2225; }
-        QTreeWidget::item:hover { background: #2b3435; }
-        QTreeWidget::item:selected { background: #1f8a78; color: #ffffff; }
-        QHeaderView::section { color: #9caead; }
-        QListWidget { background: #121517; }
-        QListWidget::item { background: #242a2d; border-color: #343d3f; color: #e7eceb; }
-        QListWidget::item:hover { background: #2c3536; border-color: #43c6a8; }
-        QListWidget::item:selected { background: #23443e; border-color: #43c6a8; color: #ffffff; }
-        QWidget#detailsPanel { background: #1d2225; border-left-color: #343b3f; color: #dce5e3; }
-        QLabel#sceneThumbnail { background: #242a2d; border-color: #343d3f; color: #9caead; }
-        QStatusBar { background: #202529; color: #9caead; border-top-color: #343b3f; }
-    )");
-    // 起動時にデフォルトでダークモードを適用（QSettingsに保存がない場合はtrue=ダークをデフォルトとする）
-    const bool defaultDark = QSettings().value(QStringLiteral("ui/darkTheme"), true).toBool();
-    setStyleSheet(defaultDark ? lightStyle + darkStyle : lightStyle);
-
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
     tagDataMenu->setObjectName(QStringLiteral("tagDataMenu"));
@@ -295,10 +414,26 @@ void MainWindow::buildUi()
     thumbnailLimitAction->setChecked(limitThumbnailThreads);
     thumbnailLimitAction->setToolTip(QStringLiteral(
         "Toggle the parallel thumbnail generation thread limit."));
-    auto *themeAction = toolbar->addAction(QStringLiteral("🌓 Theme"));
-    themeAction->setCheckable(true);
-    themeAction->setChecked(defaultDark); // 起動時の設定状態に合わせる
-    themeAction->setToolTip(QStringLiteral("Switch between Dark and Light theme"));
+    auto *themeSelector = new QComboBox(this);
+    themeSelector->setObjectName(QStringLiteral("themeCombo"));
+    themeSelector->setToolTip(QStringLiteral("Select the application theme"));
+    themeSelector->setMinimumWidth(100);
+    themeSelector->addItem(QStringLiteral("Dark"), QStringLiteral("dark"));
+    themeSelector->addItem(QStringLiteral("Light"), QStringLiteral("light"));
+    themeSelector->addItem(QStringLiteral("Ocean"), QStringLiteral("ocean"));
+    themeSelector->addItem(QStringLiteral("Warm"), QStringLiteral("warm"));
+    const QSettings settings;
+    const QString savedTheme = settings.value(QStringLiteral("ui/theme")).toString();
+    const QString requestedTheme = savedTheme.isEmpty()
+        ? (settings.value(QStringLiteral("ui/darkTheme"), true).toBool()
+            ? QStringLiteral("dark")
+            : QStringLiteral("light"))
+        : savedTheme;
+    int themeIndex = themeSelector->findData(requestedTheme);
+    if (themeIndex < 0) themeIndex = themeSelector->findData(QStringLiteral("dark"));
+    themeSelector->setCurrentIndex(themeIndex);
+    toolbar->addWidget(themeSelector);
+    setStyleSheet(themeStyleSheet(themeSelector->currentData().toString()));
 
     connect(addAction, &QAction::triggered, this, &MainWindow::addFolder);
     connect(removeAction, &QAction::triggered, this, &MainWindow::removeFolder);
@@ -313,9 +448,11 @@ void MainWindow::buildUi()
             ? QStringLiteral("Thumbnail Threads: Limited")
             : QStringLiteral("Thumbnail Threads: Unlimited"));
     });
-    connect(themeAction, &QAction::toggled, this, [this, lightStyle, darkStyle](bool dark) {
-        QSettings().setValue(QStringLiteral("ui/darkTheme"), dark);
-        setStyleSheet(dark ? lightStyle + darkStyle : lightStyle);
+    connect(themeSelector, qOverload<int>(&QComboBox::currentIndexChanged),
+            this, [this, themeSelector](int index) {
+        const QString themeId = themeSelector->itemData(index).toString();
+        setStyleSheet(themeStyleSheet(themeId));
+        QSettings().setValue(QStringLiteral("ui/theme"), themeId);
     });
     connect(exportTagDataAction, &QAction::triggered, this, &MainWindow::exportTagData);
     connect(importTagDataAction, &QAction::triggered, this, &MainWindow::importTagData);
