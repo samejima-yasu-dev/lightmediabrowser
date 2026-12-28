@@ -2,66 +2,75 @@
 
 [English](README.md) | [日本語](README.jp.md)
 
-**Bring videos scattered across folders and drives into one fast, lightweight local library — without uploading them to the cloud or moving the original files.**
+**Bring videos from folders and drives into one local library you can browse, search, and organize — without moving or modifying the original files.**
 
 <img width="1600" alt="LightMediaBrowser showing a 10,000-video library" src="benchmarks/images/lightmediabrowser-benchmark.png" />
 
-It is designed specifically for **video management** — scanning, browsing, searching, tagging, and organizing your collection.
+LightMediaBrowser is a local video library manager. It scans folders you choose, builds a searchable catalog, and helps you find videos with thumbnails, filters, and tags. Your media stays on your drives; the library database and thumbnail cache are stored separately.
 
-**It is not a video player.** Play your files with the external player you prefer, such as VLC, mpv, or MPC-HC/BE.
+LightMediaBrowser does not upload videos or require an online account. It does not include a video player; videos open with the default player configured by your operating system.
+
+### Quick Tour
+
+This demo uses synthetic sample videos to show scanning, thumbnail browsing, video details, and tag filtering.
+
+![LightMediaBrowser quick tour using synthetic sample videos](assets/lightmediabrowser-quick-tour.gif)
 
 > **Status: 0.0.21**
 >
-> This release is under active development. The core workflow is usable, but features and internal architecture may change.
+> The core workflow is usable and the application is under active development. Features and internal architecture may change.
 
 ---
 
-## Why LightMediaBrowser?
+## What You Can Do
 
-When a large video collection is spread across internal and external drives, finding the right file can mean searching through folders one by one.
+### Build a Local Video Library
 
-LightMediaBrowser brings multiple local folders into one searchable library. Your videos stay where they are, while you can:
+* Add and manage multiple folders. Scanning is recursive and runs in the background.
+* Browse videos in a thumbnail-based library. Entries load incrementally instead of loading the entire collection at once.
+* Supported file extensions: `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.m4v`, `.ts`, `.mpeg`, `.mpg`, `.wmv`, `.flv`, and `.m2ts`.
+* Original video files are never moved, renamed, or modified by the application.
 
-* Scan multiple local folders
-* Browse videos in a thumbnail-based library
-* View three large, evenly spaced scene previews for the selected video
-* Search and filter your collection
-* Organize videos with tags
-* View video metadata
-* Mark favorites and track playback counts
-* Open videos with your preferred external player
+### Browse and Preview
 
-The application focuses on **managing your video collection**, rather than trying to replace your video player.
+* Thumbnails are generated on demand for videos in the visible list and cached for later browsing.
+* Select a video to load its media details in the background and see three scene previews sampled across its duration.
+* Generate missing thumbnails for the whole library from the toolbar. Progress and cancellation are available while the application remains usable.
+* Bulk thumbnail generation uses up to two workers and skips valid cached thumbnails. The **Thumbnail Threads: Limited / Unlimited** setting applies to other thumbnail jobs, not the bulk queue.
+* Switch between dark and light themes; the selected theme is saved.
+
+### Search, Filter, and Organize
+
+* Search by filename and imported per-video notes.
+* Filter by tag, favorite status, minimum number of times opened, or files with the same filename or file size.
+* Sort by modification time, filename, file size, or number of times opened.
+* Create tag categories and tags that fit your collection. Right-click an empty area of the tag list to create a category, then right-click it to add tags. Right-click a video and choose **Assign Tags...** to select them.
+* A video can have several tags. Click a tag to find matching videos and see assigned tags in the video's details.
+* Mark videos as favorites. The open count increases when you ask LightMediaBrowser to open an existing video; it does not confirm that the external player started or that playback completed.
+
+Files with a matching name or size are only candidates; these matches do not prove that the video contents are identical.
+
+Categories and tag definitions are stored separately from video-to-tag assignments in SQLite, so tags can be reused across videos. Clicking a tag filters by its assignments, and the details pane reads those assignments to show the video's tags. In **Assign Tags...**, the selected set replaces that video's previous tag assignments.
+
+#### Tag Data and Notes
+
+Use the **Tag Data** toolbar menu to export or import tag categories, video tag assignments, and notes as JSON. Imports add missing categories and tags, then replace notes and tag assignments for videos whose file paths match exactly. Videos without an exact path match are skipped.
+
+Notes can be searched and transferred through Tag Data, but they cannot currently be edited in the application or viewed in the video details pane. To add or change a note, edit the exported JSON and import it again. Exported data can contain local file paths and notes; keep each video's `path` unchanged when editing. The JSON format contains `categories` with `name` and `tags` entries, and `videos` with `path`, `fileName`, `fileSize`, `note`, and `tags` objects containing `category` and `name`.
+
+### Video Details and Playback
+
+Selecting a video shows its path, duration, resolution, container format, video and audio codecs, file size, modification time, favorite status, open count, and assigned tags. Media details are read with `ffprobe` and cached in the local database.
+
+When you open a video, LightMediaBrowser asks your operating system to launch its default application for that file type. Choose your preferred player in your operating system's settings.
 
 ---
 
-## Features
+## Performance Snapshot
 
-### Local Video Library
+The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.0.21 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04 / Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
 
-* Add and manage multiple folders
-* Recursively scan folders for video files
-* Browse videos in a thumbnail-based library
-* Original video files are never modified by the application
-
-### Fast Browsing
-
-* Scan folders in the background while keeping the library responsive
-* Load video entries incrementally as you browse instead of loading the entire collection at once
-* Generate thumbnails only for videos in the visible list area
-* Read detailed media metadata when you select a video, in the background, and cache it in the local database for later
-* Generate missing thumbnails for all registered videos from the toolbar, with progress and cancellation in the status bar while keeping the rest of the app usable
-* Bulk thumbnail generation uses a bounded two-worker queue and skips valid cached thumbnails
-* Thumbnail caching
-* Additional scene previews are generated only for the selected video and cached for later
-* Database-backed library
-* These on-demand workflows help keep browsing responsive and avoid unnecessary work across large collections
-
-### Performance snapshot
-
-The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.0.21 (Release), Qt 6.10.2, and SQLite 3.46.1 on Ubuntu 26.04, Linux 7.0.0-44, an AMD Ryzen 7 7735HS (16 logical CPUs), and 31.6 GB RAM.
-
-| Videos in database | Rows added in this step | Batch insert | Filename search (1 match) | Search count | Unfiltered 100-item page |
+| Videos in database | Rows added in this step | Batch insert | Filename search (1 match) | Search count | Unfiltered 100-item database page |
 | ---: | ---: | ---: | ---: | ---: | ---: |
 | 100 | 100 | 0.812 ms | 0.075 ms | 0.038 ms | 0.106 ms |
 | 1,000 | 900 | 5.245 ms | 0.167 ms | 0.130 ms | 0.112 ms |
@@ -69,9 +78,9 @@ The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.
 | 100,000 | 90,000 | 776.167 ms | 14.418 ms | 14.356 ms | 0.103 ms |
 | 1,000,000 | 900,000 | 8,551.260 ms | 143.483 ms | 142.035 ms | 0.110 ms |
 
-The actual folder scanner found all 1,000,000 files in 9.04 seconds. Batch insert is one transaction per row-count step. Search, count, and page figures are medians of 21 measured calls after a warm-up, using the application's `searchVideosLight` and `countVideosLight` database methods. Each filename query matched one item; the page query loaded up to 100 items.
+The folder scanner found all 1,000,000 paths in 9.04 seconds. At that scale, an unfiltered 100-item database page took 0.110 ms and a filename search with one match took 143.483 ms. Search, count, and page results are medians of 21 calls after a warm-up; each batch insert is one transaction.
 
-Schema version 6 adds an index matching the library's default filename order. At 1,000,000 rows, the unfiltered page fell from 774.754 ms to 0.110 ms compared with the previous run. The filename-substring search and count remain around 143 ms because they still scan the rows. The new index adds about 77 MiB to this database; the 900,000-row insert step took 8.55 seconds, versus 6.98 seconds before the index, so browsing speed comes with extra storage and write cost.
+Schema version 6 adds an index for the default filename order. At 1,000,000 rows, the unfiltered page improved from 774.754 ms to 0.110 ms. Filename substring searches still scan rows and took about 143 ms. The index adds about 77 MiB to the database; inserting 900,000 rows took 8.55 seconds, compared with 6.98 seconds before the index.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
@@ -79,78 +88,15 @@ Schema version 6 adds an index matching the library's default filename order. At
 | Empty database relaunch (5 runs, median) | 172 ms | 146 MiB median |
 | 1,000,000-video database (5 runs, median) | 182 ms | 161 MiB median; 172 MiB maximum |
 
-Upgrading a temporary copy of the previous schema-v5 one-million-video database took 754 ms until the window appeared, including the one-time index migration (one trial). The populated-database startup figure above is for a database that already has the index.
+Startup is measured until the window appears under X11/XWayland. RSS is the Linux process high-water mark, read two seconds later; child processes such as FFmpeg are excluded. The dataset uses one-second 640x360 sample videos, hard-linked under 1,000,000 unique filenames in 10,000 directories. It tests file enumeration and database scale, not 1,000,000 distinct videos or thumbnail decoding. Results are specific to this setup and query pattern, not performance guarantees for other hardware or libraries.
 
-Startup time is measured from process launch until the application window is visible under X11/XWayland. RSS is the Linux process high-water mark, read two seconds after the window appears; it excludes child processes such as FFmpeg. The OS file cache was not cleared between runs.
+See [the benchmark guide](benchmarks/README.md) for the full methodology and reproduction steps. Generated media and per-run databases stay under the ignored `benchmarks/generated/` directory.
 
-The dataset consists of a generated, one-second 640x360 MP4 based on the application icon and byte-identical sample files, hard-linked under 1,000,000 unique names in 10,000 directories. To stay below the filesystem's per-file hard-link limit, each sample has at most 60,000 video paths. It exercises file enumeration and database scaling, but does not represent 1,000,000 distinct video contents, codecs, or thumbnail decoding. Search uses the current filename/notes substring query with a single matching filename; these local results are not guarantees for other hardware or query patterns.
+## Local Data and Safe Scanning
 
-See [the benchmark guide](benchmarks/README.md) to reproduce the measurements. Generated media and per-run databases stay under the ignored `benchmarks/generated/` directory.
+The library is stored in a local SQLite database. Application preferences are stored separately using Qt's settings system.
 
-### Search & Filtering
-
-* Search your video library
-* Filter videos
-* Find videos by filename and other stored information
-* Filter by favorites, playback count, and tags
-* Find video candidates with a matching file size or filename
-
-A matching file size or filename does not confirm that video contents are identical.
-
-### Tags & Organization
-
-* Create tag categories
-* Assign tags to videos
-* Use tags and notes to organize large collections
-* Mark videos as favorites
-* Export and import tag categories, video tag assignments, and notes as JSON from the **Tag Data** toolbar button menu
-
-Imports merge tag definitions and update notes and tag assignments only for videos whose file paths match exactly. Unmatched videos are skipped. Export files can contain local file paths and notes; the default `LightMediaBrowser-tag-data*.json` filenames are ignored by Git.
-
-The JSON contains `categories` entries with a `name` and `tags` list, plus `videos` entries with `path`, `fileName`, `fileSize`, `note`, and tag objects containing `category` and `name`. Keep each video `path` unchanged when importing edited data.
-
-### Video Metadata
-
-LightMediaBrowser retrieves and displays information such as:
-
-* Duration
-* Resolution
-* Video and audio codecs
-* Other available media metadata
-
-### External Video Players
-
-LightMediaBrowser intentionally does **not** include a built-in video player.
-
-When you want to watch a video, the application opens it using the video player associated with your operating system.
-
-This keeps LightMediaBrowser focused on its main purpose:
-
-> **Organize your videos. Use the player you already like.**
-
----
-
-## Local-first & Non-destructive
-
-LightMediaBrowser is designed to manage media stored locally. Library information is stored separately in a SQLite database, and your original video files remain in place.
-
-It does **not**:
-
-* Upload your videos to a cloud service
-* Require an online account
-* Modify your original video files
-* Convert your videos
-* Replace your existing video player
-
-Your media files remain yours.
-
----
-
-## Data Storage
-
-Library information is stored in a SQLite database, and application preferences use Qt's standard settings system.
-
-Use **Thumbnail Threads: Limited / Unlimited** in the toolbar to toggle the parallel thread limit for thumbnail generation. The limit is enabled by default to reduce CPU load. The button label shows the active setting, and your preference is restored the next time you launch the application.
+The **Thumbnail Threads: Limited / Unlimited** toolbar setting controls parallel thumbnail jobs other than bulk generation. The limit is enabled by default to reduce CPU load, and the preference is restored on the next launch. Bulk generation remains capped at two workers in either setting.
 
 On Linux, the default locations are:
 
@@ -161,25 +107,21 @@ On Linux, the default locations are:
 
 Application diagnostics are written to `lightmediabrowser.log` in Qt's application-data location, with 5 MB rotation and three backups. The log is kept locally and does not contain media payloads or database records.
 
-At startup, LightMediaBrowser checks for `ffmpeg` and `ffprobe`. If either tool is missing, it shows a status-bar hint with platform-specific installation guidance.
+At startup, LightMediaBrowser checks for `ffmpeg` and `ffprobe`. If either is missing, it shows a status-bar hint with platform-specific installation guidance. `ffmpeg` is used for thumbnail generation; `ffprobe` is used to read media details.
 
-The SQLite schema migrates automatically within the supported version range. A database created by a newer unsupported application version is left unopened with a clear error instead of being modified.
+The SQLite schema migrates automatically within the supported version range. If a database was created by a newer unsupported version, the application leaves it unopened and reports an error rather than modifying it.
 
-### About deleted or moved files
+### Missing or Moved Files
 
-The library database is separate from the filesystem.
+Removing a folder from the library removes its video records only when those files are no longer covered by another registered folder. It never deletes the original media.
 
-After a complete scan of an available registered folder, records and thumbnails for video files no longer found in that folder are deleted. If any part of a scan is unavailable or unreadable, missing-file cleanup is skipped to avoid deleting records based on incomplete results. If a registered folder itself is unavailable, its records and thumbnails are kept in case an external drive has only been temporarily disconnected.
+After a complete scan, records and cached thumbnails for files no longer found in available registered folders are removed. If any part of the scan is unavailable or unreadable, missing-file cleanup is skipped. If a registered folder itself is unavailable, its records and thumbnails are kept, so a temporarily disconnected drive does not erase its library entries.
 
 ---
 
 ## Project Status
 
-**Current version: 0.0.21**
-
-LightMediaBrowser is in early development.
-
-The core video-management workflow is implemented:
+**Current version: 0.0.21.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
 
 ```text
 Add folder
@@ -194,31 +136,10 @@ Search / Filter
     ↓
 Tag / Organize
     ↓
-Open with your preferred player
+Open with the operating system's default player
 ```
 
-The 0.0.x releases are intended to validate the application's basic design and workflow. Changes may include:
-
-* Bugs and missing features
-* UI changes
-* Database schema, API, and internal architecture changes
-
-Feedback and bug reports are welcome.
-
----
-
-## What LightMediaBrowser is Not
-
-LightMediaBrowser is not intended to be an all-in-one media application.
-
-It is not intended to be:
-
-* A video player
-* A video editor or converter
-* A media streaming server
-* A cloud media service
-
-Its purpose is simple: **manage and browse your local video collection quickly.**
+Feedback and bug reports are welcome. LightMediaBrowser focuses on managing and browsing local videos; it is not a video player, editor, converter, streaming server, or cloud media service.
 
 ---
 
@@ -370,32 +291,6 @@ lightmediabrowser/
 | `resources/` | Application resources and database migrations |
 
 ---
-
-## Design Goals
-
-LightMediaBrowser is built around a few simple ideas.
-
-### Local-first
-
-Your media library stays on your machine.
-
-### Non-destructive
-
-Original media files are not modified.
-
-### Fast browsing
-
-Scanning and thumbnail generation are performed asynchronously, and thumbnails are cached for subsequent browsing.
-
-### Lightweight
-
-The application is focused on video management rather than trying to provide every possible media feature.
-
-### Use the player you like
-
-Video playback is delegated to an external player.
-
-This allows users to keep using the player and configuration they already prefer.
 
 ---
 
