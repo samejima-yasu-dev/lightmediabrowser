@@ -319,7 +319,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.22"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.23"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -498,20 +498,22 @@ void MainWindow::buildUi()
     m_videoList->setSpacing(12);
     configureVideoListScrolling(*m_videoList);
     m_videoList->setContextMenuPolicy(Qt::CustomContextMenu);
-    auto *previousVideoAction = new QAction(this);
+    auto *previousVideoAction = new QAction(m_videoList);
     previousVideoAction->setObjectName(QStringLiteral("previousVideoAction"));
     previousVideoAction->setShortcut(QKeySequence(Qt::Key_Left));
+    previousVideoAction->setShortcutContext(Qt::WidgetShortcut);
     connect(previousVideoAction, &QAction::triggered, this, [this] {
         if (!m_videoList->count()) return;
         const int nextRow = qMax(0, m_videoList->currentRow() - 1);
         m_videoList->setCurrentRow(nextRow);
         m_videoList->scrollToItem(m_videoList->currentItem());
     });
-    this->addAction(previousVideoAction);
+    m_videoList->addAction(previousVideoAction);
 
-    auto *nextVideoAction = new QAction(this);
+    auto *nextVideoAction = new QAction(m_videoList);
     nextVideoAction->setObjectName(QStringLiteral("nextVideoAction"));
     nextVideoAction->setShortcut(QKeySequence(Qt::Key_Right));
+    nextVideoAction->setShortcutContext(Qt::WidgetShortcut);
     connect(nextVideoAction, &QAction::triggered, this, [this] {
         if (!m_videoList->count()) return;
         const int nextRow = qMin(m_videoList->count() - 1,
@@ -519,7 +521,7 @@ void MainWindow::buildUi()
         m_videoList->setCurrentRow(nextRow);
         m_videoList->scrollToItem(m_videoList->currentItem());
     });
-    this->addAction(nextVideoAction);
+    m_videoList->addAction(nextVideoAction);
 
     auto *playSelectedAction = new QAction(this);
     playSelectedAction->setObjectName(QStringLiteral("playSelectedAction"));

@@ -29,6 +29,7 @@ private slots:
     void tagDataImportAndExportActionsAreAvailable();
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
+    void videoNavigationShortcutsOnlyApplyToVideoList();
     void removingFolderPreservesVideoCoveredBySymlinkAlias();
     void removingFolderRemovesVideosNotCoveredByAnotherFolder();
 };
@@ -191,6 +192,36 @@ void MainWindowSmokeTest::standardShortcutsAreRegistered()
         QVERIFY2(action, qPrintable(QStringLiteral("Missing shortcut action: %1").arg(objectName)));
         QCOMPARE(action->shortcut(), shortcut);
     }
+}
+
+void MainWindowSmokeTest::videoNavigationShortcutsOnlyApplyToVideoList()
+{
+    MainWindow window;
+    auto *tags = window.findChild<QTreeWidget *>(QStringLiteral("tagTree"));
+    auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
+    auto *previousAction = window.findChild<QAction *>(QStringLiteral("previousVideoAction"));
+    auto *nextAction = window.findChild<QAction *>(QStringLiteral("nextVideoAction"));
+    QVERIFY(tags);
+    QVERIFY(videos);
+    QVERIFY(previousAction);
+    QVERIFY(nextAction);
+
+    QSignalSpy previousTriggered(previousAction, &QAction::triggered);
+    QSignalSpy nextTriggered(nextAction, &QAction::triggered);
+    window.show();
+    QCoreApplication::processEvents();
+
+    tags->setFocus();
+    QTest::keyClick(tags, Qt::Key_Left);
+    QTest::keyClick(tags, Qt::Key_Right);
+    QCOMPARE(previousTriggered.count(), 0);
+    QCOMPARE(nextTriggered.count(), 0);
+
+    videos->setFocus();
+    QTest::keyClick(videos, Qt::Key_Left);
+    QTest::keyClick(videos, Qt::Key_Right);
+    QCOMPARE(previousTriggered.count(), 1);
+    QCOMPARE(nextTriggered.count(), 1);
 }
 
 void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()

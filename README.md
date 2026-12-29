@@ -16,7 +16,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 
 ![LightMediaBrowser quick tour using synthetic sample videos](assets/lightmediabrowser-quick-tour.gif)
 
-> **Status: 0.0.22**
+> **Status: 0.0.23**
 >
 > The core workflow is usable and the application is under active development. Features and internal architecture may change.
 
@@ -121,7 +121,7 @@ After a complete scan, records and cached thumbnails for files no longer found i
 
 ## Project Status
 
-**Current version: 0.0.22.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
+**Current version: 0.0.23.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
 
 ```text
 Add folder
