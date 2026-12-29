@@ -148,32 +148,60 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
 
         const QString queryText = videos.at(count - 1).fileName;
         int searchResultCount = 0;
-        const auto search = [&database, &queryText, &searchResultCount] {
-            const QList<VideoLightItem> results = database.searchVideosLight(
-                queryText, 0, false, 0, false, {}, PageSize, 0);
+        QString searchError;
+        const auto search = [&database, &queryText, &searchResultCount, &searchError] {
+            QList<VideoLightItem> results;
+            QString queryError;
+            if (!database.searchVideosLight(&results, queryText, 0, false, 0, false,
+                                            {}, PageSize, 0, &queryError)) {
+                searchError = queryError;
+                return false;
+            }
             searchResultCount = results.size();
             return searchResultCount == 1;
         };
         const double searchMedian = medianMilliseconds(search);
         if (searchMedian < 0.0) {
-            return setError(error, QStringLiteral("Search did not return exactly one matching video."));
+            return setError(error, searchError.isEmpty()
+                ? QStringLiteral("Search did not return exactly one matching video.")
+                : searchError);
         }
 
-        const auto countSearch = [&database, &queryText] {
-            return database.countVideosLight(queryText) == 1;
+        QString countError;
+        const auto countSearch = [&database, &queryText, &countError] {
+            int resultCount = 0;
+            QString queryError;
+            if (!database.countVideosLight(&resultCount, queryText, 0, false, 0, false,
+                                           &queryError)) {
+                countError = queryError;
+                return false;
+            }
+            return resultCount == 1;
         };
         const double countMedian = medianMilliseconds(countSearch);
         if (countMedian < 0.0) {
-            return setError(error, QStringLiteral("Search count did not return exactly one matching video."));
+            return setError(error, countError.isEmpty()
+                ? QStringLiteral("Search count did not return exactly one matching video.")
+                : countError);
         }
 
         const int expectedPageSize = qMin(count, PageSize);
-        const auto loadPage = [&database, expectedPageSize] {
-            return database.searchVideosLight({}, 0, false, 0, false, {}, PageSize, 0).size() == expectedPageSize;
+        QString pageError;
+        const auto loadPage = [&database, expectedPageSize, &pageError] {
+            QList<VideoLightItem> results;
+            QString queryError;
+            if (!database.searchVideosLight(&results, {}, 0, false, 0, false,
+                                            {}, PageSize, 0, &queryError)) {
+                pageError = queryError;
+                return false;
+            }
+            return results.size() == expectedPageSize;
         };
         const double pageMedian = medianMilliseconds(loadPage);
         if (pageMedian < 0.0) {
-            return setError(error, QStringLiteral("Library page returned an unexpected number of videos."));
+            return setError(error, pageError.isEmpty()
+                ? QStringLiteral("Library page returned an unexpected number of videos.")
+                : pageError);
         }
 
         QJsonObject point;

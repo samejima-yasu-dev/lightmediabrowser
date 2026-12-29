@@ -501,12 +501,15 @@ bool Database::incrementPlayCount(qint64 videoId, QString *error)
     return true;
 }
 
-QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint64 tagId,
-                                                   bool favoritesOnly, int minPlayCount,
-                                                   bool duplicatesOnly, const QString &sortKey,
-                                                   int limit, int offset) const
+bool Database::searchVideosLight(QList<VideoLightItem> *result, const QString &queryText,
+                                 qint64 tagId, bool favoritesOnly, int minPlayCount,
+                                 bool duplicatesOnly, const QString &sortKey,
+                                 int limit, int offset, QString *error) const
 {
-    QList<VideoLightItem> result;
+    if (error) error->clear();
+    if (!result) return setError(error, QStringLiteral("Video search result output is unavailable."));
+    result->clear();
+
     QSqlQuery query(m_database);
     const bool hasText = !queryText.trimmed().isEmpty();
     QString sql = QStringLiteral(
@@ -541,7 +544,11 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
     else if (sortKey == QStringLiteral("plays")) sql += QStringLiteral(" ORDER BY v.play_count DESC, v.file_name COLLATE NOCASE");
     else sql += QStringLiteral(" ORDER BY v.file_name COLLATE NOCASE, v.file_name");
     if (limit >= 0) sql += QStringLiteral(" LIMIT ? OFFSET ?");
-    query.prepare(sql);
+    if (!query.prepare(sql)) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video search query preparation failed:" << message;
+        return setError(error, QStringLiteral("Video search query preparation failed: %1").arg(message));
+    }
     if (tagId > 0) query.addBindValue(tagId);
     if (hasText) {
         const QString pattern = likeContainsPattern(queryText.trimmed());
@@ -554,8 +561,9 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
         query.addBindValue(qMax(0, offset));
     }
     if (!query.exec()) {
-        qWarning() << "Video search failed:" << query.lastError().text();
-        return result;
+        const QString message = query.lastError().text();
+        qWarning() << "Video search failed:" << message;
+        return setError(error, QStringLiteral("Video search failed: %1").arg(message));
     }
 
     while (query.next()) {
@@ -567,14 +575,25 @@ QList<VideoLightItem> Database::searchVideosLight(const QString &queryText, qint
         item.fileMtime = query.value(4).toLongLong();
         item.favorite = query.value(5).toBool();
         item.playCount = query.value(6).toInt();
-        result.append(item);
+        result->append(item);
     }
-    return result;
+    if (query.lastError().isValid()) {
+        const QString message = query.lastError().text();
+        result->clear();
+        qWarning() << "Reading video search results failed:" << message;
+        return setError(error, QStringLiteral("Reading video search results failed: %1").arg(message));
+    }
+    return true;
 }
 
-int Database::countVideosLight(const QString &queryText, qint64 tagId, bool favoritesOnly,
-                               int minPlayCount, bool duplicatesOnly) const
+bool Database::countVideosLight(int *count, const QString &queryText, qint64 tagId,
+                                bool favoritesOnly, int minPlayCount, bool duplicatesOnly,
+                                QString *error) const
 {
+    if (error) error->clear();
+    if (!count) return setError(error, QStringLiteral("Video count output is unavailable."));
+    *count = 0;
+
     QSqlQuery query(m_database);
     const bool hasText = !queryText.trimmed().isEmpty();
     QString sql = QStringLiteral(
@@ -601,7 +620,11 @@ int Database::countVideosLight(const QString &queryText, qint64 tagId, bool favo
     if (duplicatesOnly) {
         sql += QStringLiteral(" AND v.id IN (SELECT id FROM duplicate_candidates)");
     }
-    query.prepare(sql);
+    if (!query.prepare(sql)) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video count query preparation failed:" << message;
+        return setError(error, QStringLiteral("Video count query preparation failed: %1").arg(message));
+    }
     if (tagId > 0) query.addBindValue(tagId);
     if (hasText) {
         const QString pattern = likeContainsPattern(queryText.trimmed());
@@ -609,12 +632,20 @@ int Database::countVideosLight(const QString &queryText, qint64 tagId, bool favo
         query.addBindValue(pattern);
     }
     if (minPlayCount > 0) query.addBindValue(minPlayCount);
-    if (!query.exec() || !query.next()) {
-        qWarning() << "Video count query failed:" << query.lastError().text();
-        return 0;
+    if (!query.exec()) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video count query failed:" << message;
+        return setError(error, QStringLiteral("Video count query failed: %1").arg(message));
     }
-    const int count = query.value(0).toInt();
-    return count;
+    if (!query.next()) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video count query returned no result:" << message;
+        return setError(error, message.isEmpty()
+            ? QStringLiteral("Video count query returned no result.")
+            : QStringLiteral("Video count query failed: %1").arg(message));
+    }
+    *count = query.value(0).toInt();
+    return true;
 }
 
 QList<Video> Database::searchVideos(const QString &queryText, qint64 tagId) const

@@ -319,7 +319,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.23"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.24"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -584,7 +584,8 @@ void MainWindow::buildUi()
         const int itemsPerRow = qMax(1, m_videoList->viewport()->width() / m_videoList->gridSize().width());
         if (current && m_loadedVideoCount > 0
             && m_videoList->row(current) >= m_loadedVideoCount - itemsPerRow) {
-            loadMoreVideos();
+            QString error;
+            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
         }
     });
     connect(m_videoList, &QListWidget::itemActivated, this, &MainWindow::playVideo);
@@ -604,7 +605,8 @@ void MainWindow::buildUi()
         m_thumbnailDispatchTimer->start();
         // スクロール位置が最大値の100px手前以内に達した場合に次のページをロード
         if (bar && value >= bar->maximum() - 100) {
-            loadMoreVideos();
+            QString error;
+            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
         }
     });
 
@@ -733,8 +735,14 @@ void MainWindow::generateAllThumbnails()
         return;
     }
 
-    const QList<VideoLightItem> videos = m_database.searchVideosLight(
-        {}, 0, false, 0, false, QStringLiteral("name"), -1, 0);
+    QList<VideoLightItem> videos;
+    QString error;
+    if (!m_database.searchVideosLight(&videos, {}, 0, false, 0, false,
+                                      QStringLiteral("name"), -1, 0, &error)) {
+        statusBar()->showMessage(QStringLiteral("Could not load videos for thumbnail generation: %1")
+                                     .arg(error));
+        return;
+    }
     QStringList videoPaths;
     videoPaths.reserve(videos.size());
     for (const VideoLightItem &video : videos) {
@@ -860,6 +868,12 @@ LibraryFilterState MainWindow::currentLibraryFilterState() const
 
 void MainWindow::refreshVideos()
 {
+    QString error;
+    if (!refreshVideoList(&error)) statusBar()->showMessage(error);
+}
+
+bool MainWindow::refreshVideoList(QString *error)
+{
     m_videoList->clear();
     m_videoItemsByPath.clear();
     m_loadedVideoCount = 0;
@@ -867,13 +881,16 @@ void MainWindow::refreshVideos()
     m_totalVideoCount = 0;
     m_pageLoadScheduled = false;
     ++m_listingGeneration;
-    if (!m_databaseReady) return;
+    if (!m_databaseReady) return true;
 
     m_filterState = currentLibraryFilterState();
-    m_totalVideoCount = m_database.countVideosLight(
-        m_filterState.query, m_filterState.tagId, m_filterState.favoritesOnly,
-        m_filterState.minPlayCount, m_filterState.duplicatesOnly);
-    loadMoreVideos();
+    if (!m_database.countVideosLight(&m_totalVideoCount,
+                                     m_filterState.query, m_filterState.tagId,
+                                     m_filterState.favoritesOnly, m_filterState.minPlayCount,
+                                     m_filterState.duplicatesOnly, error)) {
+        return false;
+    }
+    return loadMoreVideos(error);
 }
 
 void MainWindow::registerScannedVideos(const QList<Video> &videos)
@@ -899,15 +916,19 @@ void MainWindow::registerScannedVideos(const QList<Video> &videos)
     }
 }
 
-void MainWindow::loadMoreVideos()
+bool MainWindow::loadMoreVideos(QString *error)
 {
-    if (!m_databaseReady || m_nextVideoOffset >= m_totalVideoCount) return;
+    if (!m_databaseReady || m_nextVideoOffset >= m_totalVideoCount) return true;
 
     const int targetCount = m_loadedVideoCount + m_pageSize;
-    const QList<VideoLightItem> page = m_database.searchVideosLight(
-        m_filterState.query, m_filterState.tagId, m_filterState.favoritesOnly,
-        m_filterState.minPlayCount, m_filterState.duplicatesOnly,
-        m_filterState.normalizedSortKey(), m_pageSize, m_nextVideoOffset);
+    QList<VideoLightItem> page;
+    if (!m_database.searchVideosLight(&page, m_filterState.query, m_filterState.tagId,
+                                      m_filterState.favoritesOnly, m_filterState.minPlayCount,
+                                      m_filterState.duplicatesOnly,
+                                      m_filterState.normalizedSortKey(), m_pageSize,
+                                      m_nextVideoOffset, error)) {
+        return false;
+    }
     m_nextVideoOffset += page.size();
     for (const VideoLightItem &video : page) {
         const QFileInfo fileInfo(video.filePath);
@@ -933,10 +954,12 @@ void MainWindow::loadMoreVideos()
         QTimer::singleShot(0, this, [this, generation] {
             if (generation != m_listingGeneration) return;
             m_pageLoadScheduled = false;
-            loadMoreVideos();
+            QString error;
+            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
         });
     }
     statusBar()->showMessage(QStringLiteral("%1 / %2 videos displayed").arg(m_loadedVideoCount).arg(m_totalVideoCount));
+    return true;
 }
 
 void MainWindow::generateVisibleThumbnails()
@@ -1170,16 +1193,33 @@ void MainWindow::playVideo(QListWidgetItem *item)
 
 void MainWindow::showScanResult(int count, bool complete, const QStringList &errors)
 {
-    if (complete) {
-        removeMissingVideosFromAvailableFolders();
-    } else {
+    QString cleanupError;
+    const bool cleanupSucceeded = !complete || removeMissingVideosFromAvailableFolders(&cleanupError);
+    if (!complete) {
         qWarning() << "Media scan incomplete:" << errors.size() << "error(s)";
     }
-    refreshVideos();
+    QString refreshError;
+    const bool refreshSucceeded = refreshVideoList(&refreshError);
     refreshTags();
     if (!complete) {
-        statusBar()->showMessage(QStringLiteral("Scan incomplete; missing-file cleanup was skipped. %1")
-                                     .arg(errors.join(QStringLiteral("; "))));
+        QString message = QStringLiteral("Scan incomplete; missing-file cleanup was skipped. %1")
+                              .arg(errors.join(QStringLiteral("; ")));
+        if (!refreshSucceeded) {
+            message += QStringLiteral(" Video list refresh failed: %1").arg(refreshError);
+        }
+        statusBar()->showMessage(message);
+        return;
+    }
+    if (!cleanupSucceeded || !refreshSucceeded) {
+        QStringList failures;
+        if (!cleanupSucceeded) {
+            failures.append(QStringLiteral("Missing-file cleanup failed: %1").arg(cleanupError));
+        }
+        if (!refreshSucceeded) {
+            failures.append(QStringLiteral("Video list refresh failed: %1").arg(refreshError));
+        }
+        statusBar()->showMessage(
+            QStringLiteral("Scan completed with errors. %1").arg(failures.join(QStringLiteral("; "))));
         return;
     }
     if (count == 0) {
@@ -1194,7 +1234,16 @@ bool MainWindow::removeVideosFromFolder(const QString &folder, QString *error)
     if (!m_databaseReady) return true;
 
     bool succeeded = true;
-    const QList<VideoLightItem> videos = m_database.searchVideosLight();
+    QList<VideoLightItem> videos;
+    QString queryError;
+    if (!m_database.searchVideosLight(&videos, {}, 0, false, 0, false, {}, -1, 0,
+                                      &queryError)) {
+        if (error) {
+            *error = QStringLiteral("Could not list videos for folder removal: %1")
+                         .arg(queryError);
+        }
+        return false;
+    }
     for (const VideoLightItem &video : videos) {
         if (!isPathWithinFolder(video.filePath, folder)) continue;
 
@@ -1224,8 +1273,13 @@ bool MainWindow::removeVideosFromFolder(const QString &folder, QString *error)
     return succeeded;
 }
 
-void MainWindow::removeMissingVideosFromAvailableFolders()
+bool MainWindow::removeMissingVideosFromAvailableFolders(QString *error)
 {
+    if (!m_databaseReady) {
+        if (error) *error = QStringLiteral("Database is not available");
+        return false;
+    }
+
     struct RegisteredFolder
     {
         QString path;
@@ -1240,7 +1294,16 @@ void MainWindow::removeMissingVideosFromAvailableFolders()
         registeredFolders.append({path, directory.exists() && directory.isReadable()});
     }
 
-    const QList<VideoLightItem> videos = m_database.searchVideosLight();
+    QList<VideoLightItem> videos;
+    QString queryError;
+    if (!m_database.searchVideosLight(&videos, {}, 0, false, 0, false, {}, -1, 0,
+                                      &queryError)) {
+        if (error) {
+            *error = QStringLiteral("Could not list videos for missing-file cleanup: %1")
+                         .arg(queryError);
+        }
+        return false;
+    }
     for (const VideoLightItem &video : videos) {
         const QString filePath = QDir::cleanPath(QFileInfo(video.filePath).absoluteFilePath());
         int matchingFolder = -1;
@@ -1272,6 +1335,7 @@ void MainWindow::removeMissingVideosFromAvailableFolders()
         }
         m_thumbnailPaths.remove(video.filePath);
     }
+    return true;
 }
 
 #include <QStandardPaths>

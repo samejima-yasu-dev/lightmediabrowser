@@ -53,12 +53,13 @@ private slots:
 private:
     void buildUi();
     void refreshTags();
+    bool refreshVideoList(QString *error);
     void loadFolders();
     void saveFolders() const;
-    void loadMoreVideos();
+    bool loadMoreVideos(QString *error);
     void generateVisibleThumbnails();
     bool removeVideosFromFolder(const QString &folder, QString *error);
-    void removeMissingVideosFromAvailableFolders();
+    bool removeMissingVideosFromAvailableFolders(QString *error);
     LibraryFilterState currentLibraryFilterState() const;
 
     Database m_database;

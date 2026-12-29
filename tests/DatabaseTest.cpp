@@ -21,6 +21,7 @@ private slots:
     void initTestCase();
     void batchUpsertAddsAndUpdatesVideos();
     void batchUpsertRollsBackWhenAnyVideoFails();
+    void lightVideoQueriesReportDatabaseErrors();
     void literalSearchEscapesLikeMetacharacters();
     void duplicateFilterMatchesFileSizeOrFileName();
     void futureSchemaVersionIsRejected();
@@ -73,7 +74,9 @@ void DatabaseTest::batchUpsertAddsAndUpdatesVideos()
     third.fileSize = 400;
     QVERIFY2(database.upsertVideos({first, third}, &error), qPrintable(error));
 
-    const QList<VideoLightItem> videos = database.searchVideosLight(marker);
+    QList<VideoLightItem> videos;
+    QVERIFY2(database.searchVideosLight(&videos, marker, 0, false, 0, false, {}, -1, 0, &error),
+             qPrintable(error));
     QCOMPARE(videos.size(), 3);
     bool foundUpdatedVideo = false;
     for (const VideoLightItem &video : videos) {
@@ -106,7 +109,32 @@ void DatabaseTest::batchUpsertRollsBackWhenAnyVideoFails()
 
     QVERIFY(!database.upsertVideos({valid, invalid}, &error));
     QVERIFY(!error.isEmpty());
-    QCOMPARE(database.countVideosLight(marker), 0);
+    int count = -1;
+    QVERIFY2(database.countVideosLight(&count, marker, 0, false, 0, false, &error),
+             qPrintable(error));
+    QCOMPARE(count, 0);
+    QList<VideoLightItem> noResults;
+    QVERIFY2(database.searchVideosLight(&noResults, marker, 0, false, 0, false,
+                                        {}, -1, 0, &error),
+             qPrintable(error));
+    QVERIFY(noResults.isEmpty());
+}
+
+void DatabaseTest::lightVideoQueriesReportDatabaseErrors()
+{
+    Database database;
+    QList<VideoLightItem> videos{{}};
+    QString error;
+
+    QVERIFY(!database.searchVideosLight(&videos, {}, 0, false, 0, false, {}, -1, 0, &error));
+    QVERIFY(videos.isEmpty());
+    QVERIFY(!error.isEmpty());
+
+    int count = -1;
+    error.clear();
+    QVERIFY(!database.countVideosLight(&count, {}, 0, false, 0, false, &error));
+    QCOMPARE(count, 0);
+    QVERIFY(!error.isEmpty());
 }
 
 void DatabaseTest::literalSearchEscapesLikeMetacharacters()
@@ -150,10 +178,16 @@ void DatabaseTest::literalSearchEscapesLikeMetacharacters()
         {QStringLiteral("literal\\marker-%1").arg(suffix), literalBackslash.fileName},
     };
     for (const auto &[query, expectedFileName] : searches) {
-        const QList<VideoLightItem> lightResults = database.searchVideosLight(query);
+        QList<VideoLightItem> lightResults;
+        QVERIFY2(database.searchVideosLight(&lightResults, query, 0, false, 0, false,
+                                           {}, -1, 0, &error),
+                 qPrintable(error));
         QCOMPARE(lightResults.size(), 1);
         QCOMPARE(lightResults.first().fileName, expectedFileName);
-        QCOMPARE(database.countVideosLight(query), 1);
+        int count = 0;
+        QVERIFY2(database.countVideosLight(&count, query, 0, false, 0, false, &error),
+                 qPrintable(error));
+        QCOMPARE(count, 1);
 
         const QList<Video> results = database.searchVideos(query);
         QCOMPARE(results.size(), 1);
@@ -439,7 +473,10 @@ void DatabaseTest::tagDataImportSkipsVideosWithDifferentPaths()
         if (entry.category == categoryName && entry.name == tagName) foundImportedCategory = true;
     }
     QVERIFY(foundImportedCategory);
-    QCOMPARE(database.countVideosLight(fileName), 0);
+    int count = -1;
+    QVERIFY2(database.countVideosLight(&count, fileName, 0, false, 0, false, &error),
+             qPrintable(error));
+    QCOMPARE(count, 0);
 }
 
 void DatabaseTest::invalidTagDataImportDoesNotModifyDatabase()
@@ -477,7 +514,10 @@ void DatabaseTest::invalidTagDataImportDoesNotModifyDatabase()
     for (const TagInfo &entry : database.tagsWithCategories()) {
         QVERIFY(entry.category != categoryName);
     }
-    QCOMPARE(database.countVideosLight(fileName), 0);
+    int count = -1;
+    QVERIFY2(database.countVideosLight(&count, fileName, 0, false, 0, false, &error),
+             qPrintable(error));
+    QCOMPARE(count, 0);
 }
 
 void DatabaseTest::duplicateFilterMatchesFileSizeOrFileName()
@@ -523,10 +563,15 @@ void DatabaseTest::duplicateFilterMatchesFileSizeOrFileName()
                  {sameSizeFirst, sameSizeSecond, sameNameDifferentSize, unique}, &error),
              qPrintable(error));
 
-    const QList<VideoLightItem> duplicates = database.searchVideosLight(
-        marker, 0, false, 0, true);
+    QList<VideoLightItem> duplicates;
+    QVERIFY2(database.searchVideosLight(&duplicates, marker, 0, false, 0, true, {}, -1, 0,
+                                        &error),
+             qPrintable(error));
     QCOMPARE(duplicates.size(), 3);
-    QCOMPARE(database.countVideosLight(marker, 0, false, 0, true), 3);
+    int count = 0;
+    QVERIFY2(database.countVideosLight(&count, marker, 0, false, 0, true, &error),
+             qPrintable(error));
+    QCOMPARE(count, 3);
 }
 
 QTEST_GUILESS_MAIN(DatabaseTest)

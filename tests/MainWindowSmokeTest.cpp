@@ -10,11 +10,15 @@
 #include <QDir>
 #include <QFile>
 #include <QSettings>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QSpinBox>
 #include <QStandardPaths>
+#include <QStatusBar>
 #include <QTemporaryDir>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QUuid>
 #include <QtTest>
 
 class MainWindowSmokeTest : public QObject
@@ -30,6 +34,7 @@ private slots:
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
     void videoNavigationShortcutsOnlyApplyToVideoList();
+    void databaseQueryErrorsAreShownInsteadOfZeroResults();
     void removingFolderPreservesVideoCoveredBySymlinkAlias();
     void removingFolderRemovesVideosNotCoveredByAnotherFolder();
 };
@@ -222,6 +227,58 @@ void MainWindowSmokeTest::videoNavigationShortcutsOnlyApplyToVideoList()
     QTest::keyClick(videos, Qt::Key_Right);
     QCOMPARE(previousTriggered.count(), 1);
     QCOMPARE(nextTriggered.count(), 1);
+}
+
+void MainWindowSmokeTest::databaseQueryErrorsAreShownInsteadOfZeroResults()
+{
+    const QString previousApplicationName = QCoreApplication::applicationName();
+    const QString applicationName = QStringLiteral("LightMediaBrowserQueryErrorTest-%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QCoreApplication::setApplicationName(applicationName);
+
+    bool databaseOpened = false;
+    bool videosTableDropped = false;
+    bool refreshInvoked = false;
+    bool foundStatusBar = false;
+    QString statusMessage;
+    const QString dataDirectory =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
+    {
+        MainWindow window;
+        auto *statusBar = window.findChild<QStatusBar *>();
+        foundStatusBar = statusBar;
+
+        const QString connectionName = QStringLiteral("query-error-test");
+        {
+            QSqlDatabase database = QSqlDatabase::addDatabase(
+                QStringLiteral("QSQLITE"), connectionName);
+            database.setDatabaseName(dataDirectory + QStringLiteral("/database.sqlite"));
+            databaseOpened = database.open();
+            if (databaseOpened) {
+                QSqlQuery query(database);
+                videosTableDropped = query.exec(QStringLiteral("DROP TABLE videos"));
+                database.close();
+            }
+        }
+        QSqlDatabase::removeDatabase(connectionName);
+
+        if (videosTableDropped) {
+            refreshInvoked = QMetaObject::invokeMethod(
+                &window, "refreshVideos", Qt::DirectConnection);
+        }
+        if (statusBar) statusMessage = statusBar->currentMessage();
+    }
+
+    QCoreApplication::setApplicationName(previousApplicationName);
+    if (!dataDirectory.isEmpty()) QDir(dataDirectory).removeRecursively();
+
+    QVERIFY(databaseOpened);
+    QVERIFY(videosTableDropped);
+    QVERIFY(refreshInvoked);
+    QVERIFY(foundStatusBar);
+    QVERIFY2(statusMessage.contains(QStringLiteral("no such table: videos")),
+             qPrintable(statusMessage));
 }
 
 void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()

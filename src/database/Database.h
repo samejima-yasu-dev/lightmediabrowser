@@ -66,17 +66,27 @@ public:
 
     /**
      * @brief 一覧表示用の軽量な動画データリストを検索する（高速・低メモリ）
+     * @param result 検索結果の格納先（成功時に空の場合は一致する動画なし）
      * @param query 検索キーワード
      * @param tagId 絞り込み対象のタグID（0はタグ指定なし）
-     * @return VideoLightItemオブジェクトのリスト
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return クエリが成功した場合はtrue
      */
-    QList<VideoLightItem> searchVideosLight(const QString &query = {}, qint64 tagId = 0,
-                                            bool favoritesOnly = false, int minPlayCount = 0,
-                                            bool duplicatesOnly = false, const QString &sortKey = {},
-                                            int limit = -1, int offset = 0) const;
-    int countVideosLight(const QString &query = {}, qint64 tagId = 0,
-                         bool favoritesOnly = false, int minPlayCount = 0,
-                         bool duplicatesOnly = false) const;
+    bool searchVideosLight(QList<VideoLightItem> *result, const QString &query = {},
+                           qint64 tagId = 0, bool favoritesOnly = false, int minPlayCount = 0,
+                           bool duplicatesOnly = false, const QString &sortKey = {},
+                           int limit = -1, int offset = 0, QString *error = nullptr) const;
+    /**
+     * @brief 一覧表示用の動画件数を取得する
+     * @param count 件数の格納先（成功時に0の場合は一致する動画なし）
+     * @param query 検索キーワード
+     * @param tagId 絞り込み対象のタグID（0はタグ指定なし）
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return クエリが成功した場合はtrue
+     */
+    bool countVideosLight(int *count, const QString &query = {}, qint64 tagId = 0,
+                          bool favoritesOnly = false, int minPlayCount = 0,
+                          bool duplicatesOnly = false, QString *error = nullptr) const;
 
     /**
      * @brief 指定したIDの動画詳細情報を取得する
