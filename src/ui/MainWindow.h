@@ -58,7 +58,8 @@ private:
     void saveFolders() const;
     bool loadMoreVideos(QString *error);
     void generateVisibleThumbnails();
-    bool removeVideosFromFolder(const QString &folder, QString *error);
+    bool removeVideosFromFolder(const QString &folder, const QStringList &remainingFolders,
+                                const QStringList &expectedVideoPaths, QString *error);
     bool removeMissingVideosFromAvailableFolders(QString *error);
     LibraryFilterState currentLibraryFilterState() const;
 

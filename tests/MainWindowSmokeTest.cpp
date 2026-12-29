@@ -1,12 +1,14 @@
 #include "ui/MainWindow.h"
 
 #include <QApplication>
+#include <QAbstractButton>
 #include <QAction>
 #include <QComboBox>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QDir>
 #include <QFile>
 #include <QSettings>
@@ -16,10 +18,26 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTemporaryDir>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QUuid>
 #include <QtTest>
+
+namespace
+{
+void scheduleMessageBoxResponse(QObject *context, QMessageBox::StandardButton response,
+                                QString *text = nullptr, bool *shown = nullptr)
+{
+    QTimer::singleShot(0, context, [response, text, shown] {
+        auto *messageBox = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!messageBox) return;
+        if (text) *text = messageBox->text();
+        if (shown) *shown = true;
+        messageBox->button(response)->click();
+    });
+}
+}
 
 class MainWindowSmokeTest : public QObject
 {
@@ -35,6 +53,8 @@ private slots:
     void standardShortcutsAreRegistered();
     void videoNavigationShortcutsOnlyApplyToVideoList();
     void databaseQueryErrorsAreShownInsteadOfZeroResults();
+    void removingFolderCanBeCanceled();
+    void removingFolderKeepsRegistrationWhenRemovalQueryFails();
     void removingFolderPreservesVideoCoveredBySymlinkAlias();
     void removingFolderRemovesVideosNotCoveredByAnotherFolder();
 };
@@ -281,6 +301,127 @@ void MainWindowSmokeTest::databaseQueryErrorsAreShownInsteadOfZeroResults()
              qPrintable(statusMessage));
 }
 
+void MainWindowSmokeTest::removingFolderCanBeCanceled()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QString folder = temporaryDirectory.filePath(QStringLiteral("cancel-folder"));
+    QVERIFY(QDir().mkpath(folder));
+
+    QSettings settings;
+    const QString foldersKey = QStringLiteral("media/folders");
+    const bool hadFolders = settings.contains(foldersKey);
+    const QVariant previousFolders = settings.value(foldersKey);
+    settings.setValue(foldersKey, QStringList{folder});
+
+    MainWindow window;
+    auto *folders = window.findChild<QComboBox *>(QStringLiteral("folderCombo"));
+    QObject timerContext;
+    bool confirmationShown = false;
+    QString confirmationText;
+    scheduleMessageBoxResponse(&timerContext, QMessageBox::Cancel, &confirmationText,
+                               &confirmationShown);
+    const bool removeInvoked = QMetaObject::invokeMethod(
+        &window, "removeFolder", Qt::DirectConnection);
+    const bool folderStillRegistered = folders && folders->findText(folder) >= 0;
+    const bool folderStillSaved = settings.value(foldersKey).toStringList().contains(folder);
+
+    if (hadFolders) settings.setValue(foldersKey, previousFolders);
+    else settings.remove(foldersKey);
+
+    QVERIFY(removeInvoked);
+    QVERIFY(confirmationShown);
+    QVERIFY(confirmationText.contains(QStringLiteral("No video records will be removed")));
+    QVERIFY(confirmationText.contains(QStringLiteral("Original video files will not be deleted")));
+    QVERIFY(folderStillRegistered);
+    QVERIFY(folderStillSaved);
+}
+
+void MainWindowSmokeTest::removingFolderKeepsRegistrationWhenRemovalQueryFails()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QString folder = temporaryDirectory.filePath(QStringLiteral("query-error-folder"));
+    QVERIFY(QDir().mkpath(folder));
+
+    const QString previousApplicationName = QCoreApplication::applicationName();
+    const QString applicationName = QStringLiteral("LightMediaBrowserRemovalErrorTest-%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QCoreApplication::setApplicationName(applicationName);
+
+    bool databaseInitialized = false;
+    bool databaseOpened = false;
+    bool videosTableDropped = false;
+    bool confirmationShown = false;
+    bool removeInvoked = false;
+    bool folderStillRegistered = false;
+    bool folderStillSaved = false;
+    QString confirmationText;
+    QString statusMessage;
+    const QString dataDirectory =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+
+    {
+        Database database;
+        QString error;
+        databaseInitialized = database.open(&error);
+    }
+
+    {
+        QSettings settings;
+        const QString foldersKey = QStringLiteral("media/folders");
+        settings.setValue(foldersKey, QStringList{folder});
+
+        MainWindow window;
+        auto *folders = window.findChild<QComboBox *>(QStringLiteral("folderCombo"));
+        QObject timerContext;
+        QTimer::singleShot(0, &timerContext, [&] {
+            auto *messageBox = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+            if (!messageBox) return;
+
+            const QString connectionName = QStringLiteral("removal-query-error-test");
+            {
+                QSqlDatabase database = QSqlDatabase::addDatabase(
+                    QStringLiteral("QSQLITE"), connectionName);
+                database.setDatabaseName(dataDirectory + QStringLiteral("/database.sqlite"));
+                databaseOpened = database.open();
+                if (databaseOpened) {
+                    QSqlQuery query(database);
+                    videosTableDropped = query.exec(QStringLiteral("DROP TABLE videos"));
+                    database.close();
+                }
+            }
+            QSqlDatabase::removeDatabase(connectionName);
+
+            confirmationText = messageBox->text();
+            confirmationShown = true;
+            if (auto *yesButton = messageBox->button(QMessageBox::Yes)) yesButton->click();
+        });
+
+        removeInvoked = QMetaObject::invokeMethod(
+            &window, "removeFolder", Qt::DirectConnection);
+        folderStillRegistered = folders && folders->findText(folder) >= 0;
+        folderStillSaved = settings.value(foldersKey).toStringList().contains(folder);
+        if (auto *statusBar = window.findChild<QStatusBar *>()) {
+            statusMessage = statusBar->currentMessage();
+        }
+        settings.remove(foldersKey);
+    }
+
+    QCoreApplication::setApplicationName(previousApplicationName);
+    if (!dataDirectory.isEmpty()) QDir(dataDirectory).removeRecursively();
+
+    QVERIFY(databaseInitialized);
+    QVERIFY(databaseOpened);
+    QVERIFY(videosTableDropped);
+    QVERIFY(confirmationShown);
+    QVERIFY(confirmationText.contains(QStringLiteral("No video records will be removed")));
+    QVERIFY(removeInvoked);
+    QVERIFY(folderStillRegistered);
+    QVERIFY(folderStillSaved);
+    QVERIFY(statusMessage.contains(QStringLiteral("no such table: videos")));
+}
+
 void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()
 {
 #if !defined(Q_OS_UNIX)
@@ -320,8 +461,13 @@ void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()
 
     MainWindow window;
     auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
+    QObject timerContext;
+    bool confirmationShown = false;
+    QString confirmationText;
     const bool foundVideoList = videos;
     const int initialVideoCount = videos ? videos->count() : 0;
+    scheduleMessageBoxResponse(&timerContext, QMessageBox::Yes, &confirmationText,
+                               &confirmationShown);
     const bool removedFolder = videos
         && QMetaObject::invokeMethod(&window, "removeFolder", Qt::DirectConnection);
     const int remainingVideoCount = videos ? videos->count() : 0;
@@ -330,6 +476,8 @@ void MainWindowSmokeTest::removingFolderPreservesVideoCoveredBySymlinkAlias()
     else settings.remove(foldersKey);
 
     QVERIFY(foundVideoList);
+    QVERIFY(confirmationShown);
+    QVERIFY(confirmationText.contains(QStringLiteral("No video records will be removed")));
     QCOMPARE(initialVideoCount, 1);
     QVERIFY(removedFolder);
     QCOMPARE(remainingVideoCount, 1);
@@ -381,8 +529,20 @@ void MainWindowSmokeTest::removingFolderRemovesVideosNotCoveredByAnotherFolder()
     QVERIFY(videos);
     QCOMPARE(videos->count(), 3);
 
+    bool confirmationShown = false;
+    QString confirmationText;
+    QObject timerContext;
+    scheduleMessageBoxResponse(&timerContext, QMessageBox::Yes, &confirmationText,
+                               &confirmationShown);
     QVERIFY(QMetaObject::invokeMethod(&window, "removeFolder", Qt::DirectConnection));
 
+    QVERIFY(confirmationShown);
+    QVERIFY(confirmationText.contains(QStringLiteral("1 video record will be removed")));
+    QVERIFY(confirmationText.contains(
+        QStringLiteral("its tags, notes, favorites, and play count")));
+    QVERIFY2(!settings.value(QStringLiteral("media/folders")).toStringList()
+                  .contains(removedFolder),
+             qPrintable(window.statusBar()->currentMessage()));
     QCOMPARE(videos->count(), 2);
     QStringList visibleVideos;
     for (int i = 0; i < videos->count(); ++i) {

@@ -72,6 +72,34 @@ bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
         && !QDir::isAbsolutePath(relativePath);
 }
 
+bool isVideoOnlyInFolder(const VideoLightItem &video, const QString &folder,
+                         const QStringList &registeredFolders)
+{
+    if (!isPathWithinFolder(video.filePath, folder)) return false;
+    for (const QString &registeredFolder : registeredFolders) {
+        if (isPathWithinFolder(video.filePath, registeredFolder)) return false;
+    }
+    return true;
+}
+
+bool listVideosToRemoveFromFolder(Database &database, const QString &folder,
+                                  const QStringList &remainingFolders,
+                                  QList<VideoLightItem> *videosToRemove, QString *error)
+{
+    QList<VideoLightItem> videos;
+    if (!database.searchVideosLight(&videos, {}, 0, false, 0, false, {}, -1, 0, error)) {
+        return false;
+    }
+
+    videosToRemove->clear();
+    for (const VideoLightItem &video : videos) {
+        if (isVideoOnlyInFolder(video, folder, remainingFolders)) {
+            videosToRemove->append(video);
+        }
+    }
+    return true;
+}
+
 QMap<QString, QString> themeColors(const QString &themeId)
 {
     if (themeId == QStringLiteral("light")) {
@@ -319,7 +347,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.24"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.25"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -826,20 +854,67 @@ void MainWindow::removeFolder()
 {
     const QString folder = m_folderSelector ? m_folderSelector->currentText() : QString();
     if (folder.isEmpty()) return;
+    if (!m_databaseReady) {
+        statusBar()->showMessage(QStringLiteral(
+            "The database is unavailable; cannot safely remove this folder."));
+        return;
+    }
+
+    QStringList remainingFolders = m_folders;
+    remainingFolders.removeAll(folder);
+    QList<VideoLightItem> videosToRemove;
+    QString error;
+    if (!listVideosToRemoveFromFolder(m_database, folder, remainingFolders,
+                                      &videosToRemove, &error)) {
+        statusBar()->showMessage(
+            QStringLiteral("Could not check videos before removing folder: %1").arg(error));
+        return;
+    }
+
+    QString impact;
+    if (videosToRemove.isEmpty()) {
+        impact = QStringLiteral("No video records will be removed from the library.");
+    } else {
+        const QString recordCount = videosToRemove.size() == 1
+            ? QStringLiteral("1 video record")
+            : QStringLiteral("%1 video records").arg(videosToRemove.size());
+        const QString associatedData = videosToRemove.size() == 1
+            ? QStringLiteral("its tags, notes, favorites, and play count")
+            : QStringLiteral("their tags, notes, favorites, and play counts");
+        impact = QStringLiteral("%1 will be removed from the library, along with %2.")
+                     .arg(recordCount, associatedData);
+    }
+    const QString confirmation = QStringLiteral(
+        "Remove this folder from the library?\n\n%1\nOriginal video files will not be deleted.")
+                                     .arg(impact);
+    if (QMessageBox::question(this, QStringLiteral("Remove Folder"), confirmation,
+                              QMessageBox::Yes | QMessageBox::Cancel,
+                              QMessageBox::Cancel) != QMessageBox::Yes) {
+        return;
+    }
+
+    QStringList expectedVideoPaths;
+    expectedVideoPaths.reserve(videosToRemove.size());
+    for (const VideoLightItem &video : videosToRemove) {
+        expectedVideoPaths.append(video.filePath);
+    }
+    expectedVideoPaths.sort();
+
+    if (!removeVideosFromFolder(folder, remainingFolders, expectedVideoPaths, &error)) {
+        refreshVideos();
+        refreshTags();
+        statusBar()->showMessage(QStringLiteral(
+            "Could not remove video records; folder remains registered: %1").arg(error));
+        return;
+    }
+
     m_folders.removeAll(folder);
     m_folderSelector->removeItem(m_folderSelector->currentIndex());
     m_currentFolder = m_folderSelector->currentText();
     saveFolders();
 
-    QString error;
-    const bool videosRemoved = removeVideosFromFolder(folder, &error);
     refreshVideos();
     refreshTags();
-    if (!videosRemoved) {
-        statusBar()->showMessage(QStringLiteral(
-            "Folder removed, but some video records could not be removed: %1").arg(error));
-        return;
-    }
     statusBar()->showMessage(QStringLiteral("Folder removed: %1").arg(folder));
 }
 
@@ -1229,14 +1304,14 @@ void MainWindow::showScanResult(int count, bool complete, const QStringList &err
     }
 }
 
-bool MainWindow::removeVideosFromFolder(const QString &folder, QString *error)
+bool MainWindow::removeVideosFromFolder(const QString &folder,
+                                        const QStringList &remainingFolders,
+                                        const QStringList &expectedVideoPaths, QString *error)
 {
-    if (!m_databaseReady) return true;
-
     bool succeeded = true;
     QList<VideoLightItem> videos;
     QString queryError;
-    if (!m_database.searchVideosLight(&videos, {}, 0, false, 0, false, {}, -1, 0,
+    if (!listVideosToRemoveFromFolder(m_database, folder, remainingFolders, &videos,
                                       &queryError)) {
         if (error) {
             *error = QStringLiteral("Could not list videos for folder removal: %1")
@@ -1244,18 +1319,22 @@ bool MainWindow::removeVideosFromFolder(const QString &folder, QString *error)
         }
         return false;
     }
+
+    QStringList currentVideoPaths;
+    currentVideoPaths.reserve(videos.size());
     for (const VideoLightItem &video : videos) {
-        if (!isPathWithinFolder(video.filePath, folder)) continue;
-
-        bool stillMonitored = false;
-        for (const QString &registeredFolder : m_folders) {
-            if (isPathWithinFolder(video.filePath, registeredFolder)) {
-                stillMonitored = true;
-                break;
-            }
+        currentVideoPaths.append(video.filePath);
+    }
+    currentVideoPaths.sort();
+    if (currentVideoPaths != expectedVideoPaths) {
+        if (error) {
+            *error = QStringLiteral(
+                "The affected videos changed while the confirmation was open. Please try again.");
         }
-        if (stillMonitored) continue;
+        return false;
+    }
 
+    for (const VideoLightItem &video : videos) {
         QString deletionError;
         if (!m_database.deleteVideo(video.filePath, &deletionError)) {
             qWarning() << "Could not remove video from unregistered folder:" << deletionError;
