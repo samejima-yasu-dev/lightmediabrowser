@@ -11,6 +11,8 @@
 #include <QMessageBox>
 #include <QDir>
 #include <QFile>
+#include <QInputDialog>
+#include <QLabel>
 #include <QSettings>
 #include <QSqlDatabase>
 #include <QSqlQuery>
@@ -19,6 +21,7 @@
 #include <QStatusBar>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QPushButton>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QUuid>
@@ -52,7 +55,9 @@ private slots:
     void tagDataMenuIsAvailableFromSingleToolbarButton();
     void standardShortcutsAreRegistered();
     void videoNavigationShortcutsOnlyApplyToVideoList();
+    void folderActionsAreDisabledDuringScan();
     void databaseQueryErrorsAreShownInsteadOfZeroResults();
+    void videoNotesCanBeViewedAndEdited();
     void removingFolderCanBeCanceled();
     void removingFolderKeepsRegistrationWhenRemovalQueryFails();
     void removingFolderPreservesVideoCoveredBySymlinkAlias();
@@ -249,6 +254,45 @@ void MainWindowSmokeTest::videoNavigationShortcutsOnlyApplyToVideoList()
     QCOMPARE(nextTriggered.count(), 1);
 }
 
+void MainWindowSmokeTest::folderActionsAreDisabledDuringScan()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    for (int index = 0; index < 5000; ++index) {
+        QVERIFY(QDir().mkpath(temporaryDirectory.filePath(QString::number(index))));
+    }
+
+    QSettings settings;
+    const QString foldersKey = QStringLiteral("media/folders");
+    const bool hadFolders = settings.contains(foldersKey);
+    const QVariant previousFolders = settings.value(foldersKey);
+    settings.setValue(foldersKey, QStringList{temporaryDirectory.path()});
+
+    {
+        MainWindow window;
+        auto *addFolder = window.findChild<QAction *>(QStringLiteral("addFolderAction"));
+        auto *scan = window.findChild<QAction *>(QStringLiteral("scanLibraryAction"));
+        auto *removeFolder = window.findChild<QAction *>(QStringLiteral("removeFolderAction"));
+        auto *folderSelector = window.findChild<QComboBox *>(QStringLiteral("folderCombo"));
+        QVERIFY(addFolder);
+        QVERIFY(scan);
+        QVERIFY(removeFolder);
+        QVERIFY(folderSelector);
+
+        QTRY_VERIFY_WITH_TIMEOUT(!scan->isEnabled(), 5000);
+        QVERIFY(!addFolder->isEnabled());
+        QVERIFY(!removeFolder->isEnabled());
+        QVERIFY(!folderSelector->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(scan->isEnabled(), 10000);
+        QVERIFY(addFolder->isEnabled());
+        QVERIFY(removeFolder->isEnabled());
+        QVERIFY(folderSelector->isEnabled());
+    }
+
+    if (hadFolders) settings.setValue(foldersKey, previousFolders);
+    else settings.remove(foldersKey);
+}
+
 void MainWindowSmokeTest::databaseQueryErrorsAreShownInsteadOfZeroResults()
 {
     const QString previousApplicationName = QCoreApplication::applicationName();
@@ -299,6 +343,90 @@ void MainWindowSmokeTest::databaseQueryErrorsAreShownInsteadOfZeroResults()
     QVERIFY(foundStatusBar);
     QVERIFY2(statusMessage.contains(QStringLiteral("no such table: videos")),
              qPrintable(statusMessage));
+}
+
+void MainWindowSmokeTest::videoNotesCanBeViewedAndEdited()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QString fileName = QStringLiteral("editable-note-%1.mp4").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const QString filePath = temporaryDirectory.filePath(fileName);
+    QFile file(filePath);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    file.close();
+
+    const QString initialNote = QStringLiteral("note imported with %1 placeholder");
+    const QString editedNote = QStringLiteral("note edited with %1 placeholder");
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+        Video video;
+        video.filePath = filePath;
+        video.fileName = fileName;
+        QVERIFY2(database.upsertVideo(video, &error), qPrintable(error));
+        const QList<Video> insertedVideos = database.searchVideos(fileName);
+        QCOMPARE(insertedVideos.size(), 1);
+        QVERIFY2(database.updateVideoNote(insertedVideos.first().id, initialNote, &error),
+                 qPrintable(error));
+    }
+
+    QSettings settings;
+    const QString foldersKey = QStringLiteral("media/folders");
+    const bool hadFolders = settings.contains(foldersKey);
+    const QVariant previousFolders = settings.value(foldersKey);
+    settings.setValue(foldersKey, QStringList{});
+
+    {
+        MainWindow window;
+        auto *search = window.findChild<QLineEdit *>(QStringLiteral("searchLineEdit"));
+        auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
+        auto *details = window.findChild<QLabel *>(QStringLiteral("videoDetailsLabel"));
+        auto *editNoteButton = window.findChild<QPushButton *>(
+            QStringLiteral("editVideoNoteButton"));
+        QVERIFY(search);
+        QVERIFY(videos);
+        QVERIFY(details);
+        QVERIFY(editNoteButton);
+
+        search->setText(fileName);
+        QVERIFY(QMetaObject::invokeMethod(&window, "refreshVideos", Qt::DirectConnection));
+        QCOMPARE(videos->count(), 1);
+        videos->setCurrentRow(0);
+        QTRY_VERIFY_WITH_TIMEOUT(details->text().contains(initialNote), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(editNoteButton->isEnabled(), 2000);
+        videos->setCurrentRow(0);
+        QVERIFY(videos->currentItem());
+
+        bool editDialogHandled = false;
+        QString editDialogTitle;
+        QTimer::singleShot(0, &window, [editedNote, &editDialogHandled, &editDialogTitle] {
+            auto *dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            editDialogHandled = true;
+            editDialogTitle = dialog->windowTitle();
+            dialog->setTextValue(editedNote);
+            dialog->accept();
+        });
+        editNoteButton->click();
+
+        QVERIFY(editDialogHandled);
+        QCOMPARE(editDialogTitle, QStringLiteral("Edit Note"));
+        QSqlQuery noteQuery(QSqlDatabase::database(QStringLiteral("lightmediabrowser")));
+        QVERIFY(noteQuery.prepare(QStringLiteral("SELECT note FROM videos WHERE file_path=?")));
+        noteQuery.addBindValue(filePath);
+        QVERIFY(noteQuery.exec());
+        QVERIFY(noteQuery.next());
+        QCOMPARE(noteQuery.value(0).toString(), editedNote);
+        QTRY_VERIFY_WITH_TIMEOUT(details->text().contains(editedNote), 2000);
+        search->setText(editedNote);
+        QVERIFY(QMetaObject::invokeMethod(&window, "refreshVideos", Qt::DirectConnection));
+        QCOMPARE(videos->count(), 1);
+    }
+
+    if (hadFolders) settings.setValue(foldersKey, previousFolders);
+    else settings.remove(foldersKey);
 }
 
 void MainWindowSmokeTest::removingFolderCanBeCanceled()

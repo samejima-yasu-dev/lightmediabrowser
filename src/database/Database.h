@@ -6,6 +6,7 @@
 #include <QJsonDocument>
 #include <QString>
 #include <QSqlDatabase>
+#include <functional>
 
 struct MetadataResult;
 
@@ -45,6 +46,8 @@ struct VideoLightItem
 class Database
 {
 public:
+    using SearchIndexProgressCallback = std::function<void(qint64 completed, qint64 total)>;
+
     Database();
     ~Database();
 
@@ -54,7 +57,8 @@ public:
      * @param created 成功時に新規データベースを作成したかを格納するポインタ
      * @return 成功した場合はtrue、失敗した場合はfalse
      */
-    bool open(QString *error = nullptr, bool *created = nullptr);
+    bool open(QString *error = nullptr, bool *created = nullptr,
+              const SearchIndexProgressCallback &indexProgress = {});
 
     /**
      * @brief キーワードやタグに一致する動画の詳細情報リストを検索する
@@ -176,6 +180,7 @@ public:
      * @brief スキャンで既存情報を上書きせず、動画メタデータのみを保存する
      */
     bool updateVideoMetadata(const Video &video, QString *error = nullptr);
+    bool updateVideoNote(qint64 videoId, const QString &note, QString *error = nullptr);
 
     /**
      * @brief 指定したファイルパスの動画情報を削除する
@@ -209,7 +214,7 @@ private:
      * @return 成否
      */
     bool migrate(QString *error);
-    bool ensureTrigramSearchIndex(QString *error);
+    bool ensureTrigramSearchIndex(const SearchIndexProgressCallback &progress, QString *error);
     bool refreshTrigramSearchIndex(qint64 updateTimestamp, QString *error);
 
     QSqlDatabase m_database; ///< QtのSQLデータベース接続インスタンス

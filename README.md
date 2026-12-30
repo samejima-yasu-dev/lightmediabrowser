@@ -27,6 +27,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 ### Build a Local Video Library
 
 * Add and manage multiple folders. Scanning is recursive and runs in the background.
+* Folder changes and additional scan requests are disabled while a scan is running.
 * Browse videos in a thumbnail-based library. Entries load incrementally instead of loading the entire collection at once.
 * Supported file extensions: `.mp4`, `.mkv`, `.avi`, `.mov`, `.webm`, `.m4v`, `.ts`, `.mpeg`, `.mpg`, `.wmv`, `.flv`, and `.m2ts`.
 * Original video files are never moved, renamed, or modified by the application.
@@ -56,7 +57,7 @@ Categories and tag definitions are stored separately from video-to-tag assignmen
 
 Use the **Tag Data** toolbar menu to export or import tag categories, video tag assignments, and notes as JSON. Imports add missing categories and tags, then replace notes and tag assignments for videos whose file paths match exactly. Videos without an exact path match are skipped.
 
-Notes can be searched and transferred through Tag Data, but they cannot currently be edited in the application or viewed in the video details pane. To add or change a note, edit the exported JSON and import it again. Exported data can contain local file paths and notes; keep each video's `path` unchanged when editing. The JSON format contains `categories` with `name` and `tags` entries, and `videos` with `path`, `fileName`, `fileSize`, `note`, and `tags` objects containing `category` and `name`.
+Notes appear in the selected video's details and can be edited with **Edit Note...**. They can also be transferred through Tag Data. Imports replace notes and tag assignments only for videos whose file paths match exactly; unmatched videos are skipped. Exported data can contain local file paths and notes; keep each video's `path` unchanged when editing. The JSON format contains `categories` with `name` and `tags` entries, and `videos` with `path`, `fileName`, `fileSize`, `note`, and `tags` objects containing `category` and `name`.
 
 ### Video Details and Playback
 
@@ -88,7 +89,7 @@ The FTS5 trigram search implementation was measured in Release on the same envir
 | ---: | ---: | ---: |
 | 1,000,000 | 2.030 ms | 2.213 ms |
 
-Compared with the historical results of about 143 ms / 142 ms, search was about 71 times faster and count about 64 times faster. The tradeoff is a 26.38-second batch insert for the final 900,000 videos, compared with 8.55 seconds in the earlier measurement, and about 81 MiB of additional index storage for one million videos. Existing databases build the index synchronously on the next launch. If FTS5 trigram is unavailable, or the search term is shorter than three Unicode code points, the application falls back to the original search.
+Compared with the historical results of about 143 ms / 142 ms, search was about 71 times faster and count about 64 times faster. The tradeoff is a 26.38-second batch insert for the final 900,000 videos, compared with 8.55 seconds in the earlier measurement, and about 81 MiB of additional index storage for one million videos. Existing databases build the index synchronously on the next launch; a progress dialog reports indexed video counts and cannot be canceled while the database transaction is running. If FTS5 trigram is unavailable, or the search term is shorter than three Unicode code points, the application falls back to the original search.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
@@ -118,6 +119,8 @@ Application diagnostics are written to `lightmediabrowser.log` in Qt's applicati
 At startup, LightMediaBrowser checks for `ffmpeg` and `ffprobe`. If either is missing, it shows a status-bar hint with platform-specific installation guidance. `ffmpeg` is used for thumbnail generation; `ffprobe` is used to read media details.
 
 The SQLite schema migrates automatically within the supported version range. If a database was created by a newer unsupported version, the application leaves it unopened and reports an error rather than modifying it.
+
+When a large existing library needs its search index built, a progress dialog shows how many videos have been indexed. The index build is synchronous and cannot be canceled; the application window becomes available when it finishes.
 
 ### Missing or Moved Files
 

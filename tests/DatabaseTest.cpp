@@ -24,6 +24,7 @@ private slots:
     void lightVideoQueriesReportDatabaseErrors();
     void literalSearchEscapesLikeMetacharacters();
     void trigramSearchIndexBackfillsAndTracksMutations();
+    void noteCanBeUpdatedAndSearched();
     void duplicateFilterMatchesFileSizeOrFileName();
     void futureSchemaVersionIsRejected();
     void initialSchemaMigratesToCurrentVersion();
@@ -230,7 +231,11 @@ void DatabaseTest::trigramSearchIndexBackfillsAndTracksMutations()
     {
         Database database;
         QString error;
-        QVERIFY2(database.open(&error), qPrintable(error));
+        QList<QPair<qint64, qint64>> progress;
+        const auto reportProgress = [&progress](qint64 completed, qint64 total) {
+            progress.append({completed, total});
+        };
+        QVERIFY2(database.open(&error, nullptr, reportProgress), qPrintable(error));
         QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
 
         QSqlQuery probe(connection);
@@ -254,6 +259,10 @@ void DatabaseTest::trigramSearchIndexBackfillsAndTracksMutations()
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_search_fts'")));
             QVERIFY2(indexQuery.next(), "FTS5 is available but the video search index was not created.");
             QCOMPARE(indexedMatchCount(oldName), 1);
+            QVERIFY(!progress.isEmpty());
+            QVERIFY(progress.first().first == 0);
+            QVERIFY(progress.first().second > 0);
+            QCOMPARE(progress.last().first, progress.last().second);
         }
 
         const auto searchCount = [&database, &error](const QString &term) {
@@ -310,6 +319,32 @@ void DatabaseTest::trigramSearchIndexBackfillsAndTracksMutations()
                  qPrintable(error));
         QCOMPARE(count, 0);
     }
+}
+
+void DatabaseTest::noteCanBeUpdatedAndSearched()
+{
+    Database database;
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+
+    Video video;
+    video.fileName = QStringLiteral("editable-note-%1.mp4").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+    video.filePath = QDir::temp().filePath(video.fileName);
+    QVERIFY2(database.upsertVideo(video, &error), qPrintable(error));
+
+    const QList<Video> insertedVideos = database.searchVideos(video.fileName);
+    QCOMPARE(insertedVideos.size(), 1);
+    const qint64 videoId = insertedVideos.first().id;
+    const QString note = QStringLiteral("remember this scene %1").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QVERIFY2(database.updateVideoNote(videoId, note, &error), qPrintable(error));
+    QCOMPARE(database.findById(videoId).note, note);
+    QCOMPARE(database.searchVideos(note).size(), 1);
+
+    QVERIFY2(database.updateVideoNote(videoId, {}, &error), qPrintable(error));
+    QVERIFY(database.findById(videoId).note.isEmpty());
+    QVERIFY(database.searchVideos(note).isEmpty());
 }
 
 void DatabaseTest::futureSchemaVersionIsRejected()

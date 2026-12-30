@@ -14,13 +14,15 @@ class MediaScanner : public QObject
 public:
     explicit MediaScanner(QObject *parent = nullptr);
     ~MediaScanner() override;
-    void scan(const QString &folder);
-    void scanFolders(const QStringList &folders);
+    bool scan(const QString &folder);
+    bool scanFolders(const QStringList &folders);
+    bool isScanning() const { return m_scanning; }
 
 signals:
     void videosDiscovered(const QList<Video> &videos);
     void progress(int count);
     void finished(int count, bool complete, const QStringList &errors);
+    void scanStateChanged(bool scanning);
 
 private:
     struct ScanResult
@@ -31,4 +33,5 @@ private:
     };
 
     QFutureWatcher<ScanResult> m_watcher;
+    bool m_scanning = false;
 };

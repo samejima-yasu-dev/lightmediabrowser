@@ -12,6 +12,8 @@ MediaScanner::MediaScanner(QObject *parent) : QObject(parent)
         const ScanResult result = m_watcher.result();
         emit videosDiscovered(result.videos);
         emit finished(result.videos.size(), result.complete, result.errors);
+        m_scanning = false;
+        emit scanStateChanged(false);
     });
 }
 
@@ -20,17 +22,16 @@ MediaScanner::~MediaScanner()
     m_watcher.waitForFinished();
 }
 
-void MediaScanner::scan(const QString &folder)
+bool MediaScanner::scan(const QString &folder)
 {
-    scanFolders(QStringList{folder});
+    return scanFolders(QStringList{folder});
 }
 
-void MediaScanner::scanFolders(const QStringList &folders)
+bool MediaScanner::scanFolders(const QStringList &folders)
 {
-    if (m_watcher.isRunning()) {
-        emit finished(0, false, {QStringLiteral("A scan is already in progress")});
-        return;
-    }
+    if (m_scanning) return false;
+    m_scanning = true;
+    emit scanStateChanged(true);
     MediaScanner *scanner = this;
     m_watcher.setFuture(QtConcurrent::run([folders, scanner] {
         ScanResult result;
@@ -98,4 +99,5 @@ void MediaScanner::scanFolders(const QStringList &folders)
         }
         return result;
     }));
+    return true;
 }

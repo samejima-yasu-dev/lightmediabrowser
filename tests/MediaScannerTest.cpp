@@ -14,6 +14,7 @@ class MediaScannerTest : public QObject
 private slots:
     void scanEmitsAllVideosInOneBatchBeforeFinishing();
     void missingRootLeavesScanIncomplete();
+    void duplicateScanRequestDoesNotEmitFalseCompletion();
 };
 
 void MediaScannerTest::scanEmitsAllVideosInOneBatchBeforeFinishing()
@@ -83,6 +84,22 @@ void MediaScannerTest::missingRootLeavesScanIncomplete()
     QVERIFY(!complete);
     QVERIFY(errors.size() >= 1);
     QCOMPARE(discoveredCount, 0);
+}
+
+void MediaScannerTest::duplicateScanRequestDoesNotEmitFalseCompletion()
+{
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+
+    MediaScanner scanner;
+    int finishedCount = 0;
+    connect(&scanner, &MediaScanner::finished, &scanner,
+            [&finishedCount](int, bool, const QStringList &) { ++finishedCount; });
+
+    QVERIFY(scanner.scanFolders({temporaryDirectory.path()}));
+    QVERIFY(!scanner.scanFolders({temporaryDirectory.path()}));
+    QCOMPARE(finishedCount, 0);
+    QTRY_COMPARE_WITH_TIMEOUT(finishedCount, 1, 5000);
 }
 
 QTEST_GUILESS_MAIN(MediaScannerTest)

@@ -217,7 +217,8 @@ Database::~Database()
     QSqlDatabase::removeDatabase(connectionName);
 }
 
-bool Database::open(QString *error, bool *created)
+bool Database::open(QString *error, bool *created,
+                    const SearchIndexProgressCallback &indexProgress)
 {
     m_trigramSearchIndexAvailable = false;
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -281,7 +282,7 @@ bool Database::open(QString *error, bool *created)
     }
 
     QString trigramIndexError;
-    if (!ensureTrigramSearchIndex(&trigramIndexError)) {
+    if (!ensureTrigramSearchIndex(indexProgress, &trigramIndexError)) {
         qWarning() << "FTS5 trigram search is unavailable; falling back to LIKE search:"
                    << trigramIndexError;
     }
@@ -290,7 +291,8 @@ bool Database::open(QString *error, bool *created)
     return true;
 }
 
-bool Database::ensureTrigramSearchIndex(QString *error)
+bool Database::ensureTrigramSearchIndex(const SearchIndexProgressCallback &progress,
+                                        QString *error)
 {
     if (!m_database.transaction()) {
         return setError(error, QStringLiteral("Could not start trigram search index transaction: %1")
@@ -335,12 +337,68 @@ bool Database::ensureTrigramSearchIndex(QString *error)
         }
     }
 
-    if (!indexAlreadyExists &&
-        !query.exec(QStringLiteral(
-            "INSERT INTO video_search_fts(rowid, file_name, note) "
-            "SELECT id, file_name, COALESCE(note, '') FROM videos"))) {
-        return fail(QStringLiteral("Could not populate trigram search index: %1")
-                        .arg(query.lastError().text()));
+    if (!indexAlreadyExists) {
+        QSqlQuery countQuery(m_database);
+        if (!countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM videos")) ||
+            !countQuery.next()) {
+            return fail(QStringLiteral("Could not count videos for trigram search index: %1")
+                            .arg(countQuery.lastError().text()));
+        }
+        const qint64 total = countQuery.value(0).toLongLong();
+        countQuery.finish();
+
+        if (total > 0 && progress) progress(0, total);
+        constexpr int BatchSize = 5000;
+        qint64 lastIndexedId = 0;
+        qint64 completed = 0;
+        while (completed < total) {
+            QSqlQuery batchIds(m_database);
+            if (!batchIds.prepare(QStringLiteral(
+                    "SELECT id FROM videos WHERE id>? ORDER BY id LIMIT ?"))) {
+                return fail(QStringLiteral("Could not prepare trigram search index batch: %1")
+                                .arg(batchIds.lastError().text()));
+            }
+            batchIds.addBindValue(lastIndexedId);
+            batchIds.addBindValue(BatchSize);
+            if (!batchIds.exec()) {
+                return fail(QStringLiteral("Could not read trigram search index batch: %1")
+                                .arg(batchIds.lastError().text()));
+            }
+
+            qint64 batchLastId = lastIndexedId;
+            qint64 batchCount = 0;
+            while (batchIds.next()) {
+                batchLastId = batchIds.value(0).toLongLong();
+                ++batchCount;
+            }
+            if (batchIds.lastError().isValid()) {
+                return fail(QStringLiteral("Could not read trigram search index batch: %1")
+                                .arg(batchIds.lastError().text()));
+            }
+            batchIds.finish();
+            if (batchCount == 0) {
+                return fail(QStringLiteral("Trigram search index batch ended before all videos were indexed."));
+            }
+
+            QSqlQuery insertBatch(m_database);
+            if (!insertBatch.prepare(QStringLiteral(
+                    "INSERT INTO video_search_fts(rowid, file_name, note) "
+                    "SELECT id, file_name, COALESCE(note, '') FROM videos "
+                    "WHERE id>? AND id<=? ORDER BY id"))) {
+                return fail(QStringLiteral("Could not prepare trigram search index insertion: %1")
+                                .arg(insertBatch.lastError().text()));
+            }
+            insertBatch.addBindValue(lastIndexedId);
+            insertBatch.addBindValue(batchLastId);
+            if (!insertBatch.exec()) {
+                return fail(QStringLiteral("Could not populate trigram search index: %1")
+                                .arg(insertBatch.lastError().text()));
+            }
+
+            lastIndexedId = batchLastId;
+            completed += batchCount;
+            if (progress) progress(completed, total);
+        }
     }
 
     if (!m_database.commit()) {
@@ -579,6 +637,24 @@ bool Database::updateVideoMetadata(const Video &video, QString *error)
     if (!query.exec()) {
         if (error) *error = query.lastError().text();
         return false;
+    }
+    return true;
+}
+
+bool Database::updateVideoNote(qint64 videoId, const QString &note, QString *error)
+{
+    QSqlQuery query(m_database);
+    if (!query.prepare(QStringLiteral(
+            "UPDATE videos SET note=?, updated_at=? WHERE id=?"))) {
+        return setError(error, QStringLiteral("Could not prepare video note update: %1")
+                                   .arg(query.lastError().text()));
+    }
+    query.addBindValue(note);
+    query.addBindValue(QDateTime::currentSecsSinceEpoch());
+    query.addBindValue(videoId);
+    if (!query.exec()) {
+        return setError(error, QStringLiteral("Could not update video note: %1")
+                                   .arg(query.lastError().text()));
     }
     return true;
 }

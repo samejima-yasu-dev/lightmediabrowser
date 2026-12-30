@@ -43,8 +43,10 @@
 #include <QDialogButtonBox>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QtConcurrent/QtConcurrentRun>
+#include <limits>
 
 namespace
 {
@@ -271,9 +273,33 @@ QString themeStyleSheet(const QString &themeId)
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
+    QProgressDialog indexProgress(this);
+    indexProgress.setWindowTitle(QStringLiteral("Preparing Library"));
+    indexProgress.setLabelText(QStringLiteral("Preparing the search index..."));
+    indexProgress.setCancelButton(nullptr);
+    indexProgress.setWindowModality(Qt::ApplicationModal);
+    indexProgress.setMinimumDuration(500);
+    indexProgress.setAutoClose(false);
+    indexProgress.setAutoReset(false);
+
     QString error;
     bool databaseCreated = false;
-    if (!m_database.open(&error, &databaseCreated)) {
+    const bool databaseOpened = m_database.open(
+        &error, &databaseCreated, [&indexProgress](qint64 completed, qint64 total) {
+            if (total <= 0) return;
+            const int progressMaximum = static_cast<int>(
+                qMin<qint64>(total, std::numeric_limits<int>::max()));
+            const int progressValue = static_cast<int>(
+                static_cast<double>(completed) / static_cast<double>(total) *
+                static_cast<double>(progressMaximum));
+            indexProgress.setRange(0, progressMaximum);
+            indexProgress.setLabelText(
+                QStringLiteral("Building search index: %1 / %2 videos")
+                    .arg(completed).arg(total));
+            indexProgress.setValue(progressValue);
+        });
+    indexProgress.close();
+    if (!databaseOpened) {
         qWarning() << "Database initialization failed:" << error;
         QMessageBox::critical(this, QStringLiteral("Database Error"), error);
     } else {
@@ -302,6 +328,12 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     connect(&m_scanner, &MediaScanner::videosDiscovered, this,
             &MainWindow::registerScannedVideos);
     connect(&m_scanner, &MediaScanner::finished, this, &MainWindow::showScanResult);
+    connect(&m_scanner, &MediaScanner::scanStateChanged, this, [this](bool scanning) {
+        if (m_addFolderAction) m_addFolderAction->setEnabled(!scanning);
+        if (m_removeFolderAction) m_removeFolderAction->setEnabled(!scanning);
+        if (m_scanAction) m_scanAction->setEnabled(!scanning);
+        if (m_folderSelector) m_folderSelector->setEnabled(!scanning);
+    });
     connect(&m_scanner, &MediaScanner::progress, this, [this](int count) {
         statusBar()->showMessage(QStringLiteral("Scanning... %1 videos found").arg(count));
     });
@@ -364,16 +396,17 @@ void MainWindow::buildUi()
     tagDataButton->setMenu(tagDataMenu);
     toolbar->addWidget(tagDataButton);
 
-    auto *addAction = toolbar->addAction(QStringLiteral("＋ Add Folder"));
-    addAction->setObjectName(QStringLiteral("addFolderAction"));
-    addAction->setShortcut(QKeySequence(QKeySequence::Open));
-    addAction->setToolTip(QStringLiteral("Add media folder"));
-    auto *removeAction = toolbar->addAction(QStringLiteral("－ Remove"));
-    removeAction->setToolTip(QStringLiteral("Remove current folder"));
-    auto *scanAction = toolbar->addAction(QStringLiteral("🔄 Scan"));
-    scanAction->setObjectName(QStringLiteral("scanLibraryAction"));
-    scanAction->setShortcut(QKeySequence(Qt::Key_F5));
-    scanAction->setToolTip(QStringLiteral("Scan all registered folders for videos"));
+    m_addFolderAction = toolbar->addAction(QStringLiteral("＋ Add Folder"));
+    m_addFolderAction->setObjectName(QStringLiteral("addFolderAction"));
+    m_addFolderAction->setShortcut(QKeySequence(QKeySequence::Open));
+    m_addFolderAction->setToolTip(QStringLiteral("Add media folder"));
+    m_removeFolderAction = toolbar->addAction(QStringLiteral("－ Remove"));
+    m_removeFolderAction->setObjectName(QStringLiteral("removeFolderAction"));
+    m_removeFolderAction->setToolTip(QStringLiteral("Remove current folder"));
+    m_scanAction = toolbar->addAction(QStringLiteral("🔄 Scan"));
+    m_scanAction->setObjectName(QStringLiteral("scanLibraryAction"));
+    m_scanAction->setShortcut(QKeySequence(Qt::Key_F5));
+    m_scanAction->setToolTip(QStringLiteral("Scan all registered folders for videos"));
 
     m_folderSelector = new QComboBox(this);
     m_folderSelector->setObjectName(QStringLiteral("folderCombo"));
@@ -469,9 +502,9 @@ void MainWindow::buildUi()
     toolbar->addWidget(themeSelector);
     setStyleSheet(themeStyleSheet(themeSelector->currentData().toString()));
 
-    connect(addAction, &QAction::triggered, this, &MainWindow::addFolder);
-    connect(removeAction, &QAction::triggered, this, &MainWindow::removeFolder);
-    connect(scanAction, &QAction::triggered, this, &MainWindow::scanFolder);
+    connect(m_addFolderAction, &QAction::triggered, this, &MainWindow::addFolder);
+    connect(m_removeFolderAction, &QAction::triggered, this, &MainWindow::removeFolder);
+    connect(m_scanAction, &QAction::triggered, this, &MainWindow::scanFolder);
     connect(favoriteAction, &QAction::triggered, this, &MainWindow::toggleFavorite);
     connect(m_generateAllThumbnailsAction, &QAction::triggered,
             this, &MainWindow::generateAllThumbnails);
@@ -575,10 +608,17 @@ void MainWindow::buildUi()
     detailsPanel->setObjectName(QStringLiteral("detailsPanel"));
     auto *detailsLayout = new QVBoxLayout(detailsPanel);
     m_details = new QLabel(detailsPanel);
+    m_details->setObjectName(QStringLiteral("videoDetailsLabel"));
     m_details->setText(QStringLiteral("Select a video to view file info and tags."));
     m_details->setWordWrap(true);
     m_details->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     detailsLayout->addWidget(m_details);
+    m_editVideoNoteButton = new QPushButton(QStringLiteral("Edit Note..."), detailsPanel);
+    m_editVideoNoteButton->setObjectName(QStringLiteral("editVideoNoteButton"));
+    m_editVideoNoteButton->setEnabled(false);
+    detailsLayout->addWidget(m_editVideoNoteButton);
+    connect(m_editVideoNoteButton, &QPushButton::clicked,
+            this, &MainWindow::editVideoNote);
     auto *previewHeading = new QLabel(QStringLiteral("Scene previews"), detailsPanel);
     previewHeading->setStyleSheet(QStringLiteral("font-weight: 600;"));
     detailsLayout->addWidget(previewHeading);
@@ -837,6 +877,10 @@ void MainWindow::generateAllThumbnails()
 
 void MainWindow::addFolder()
 {
+    if (m_scanner.isScanning()) {
+        statusBar()->showMessage(QStringLiteral("Wait for the current scan to finish before changing folders."));
+        return;
+    }
     const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Add media folder"));
     if (folder.isEmpty()) return;
     m_currentFolder = folder;
@@ -852,6 +896,10 @@ void MainWindow::addFolder()
 
 void MainWindow::removeFolder()
 {
+    if (m_scanner.isScanning()) {
+        statusBar()->showMessage(QStringLiteral("Wait for the current scan to finish before changing folders."));
+        return;
+    }
     const QString folder = m_folderSelector ? m_folderSelector->currentText() : QString();
     if (folder.isEmpty()) return;
     if (!m_databaseReady) {
@@ -926,7 +974,9 @@ void MainWindow::scanFolder()
     }
     qInfo() << "Starting scan across" << m_folders.size() << "registered folders";
     statusBar()->showMessage(QStringLiteral("Scanning all folders..."));
-    m_scanner.scanFolders(m_folders);
+    if (!m_scanner.scanFolders(m_folders)) {
+        statusBar()->showMessage(QStringLiteral("A scan is already in progress."));
+    }
 }
 
 LibraryFilterState MainWindow::currentLibraryFilterState() const
@@ -1103,6 +1153,7 @@ void MainWindow::showDetails(QListWidgetItem *item)
 {
     if (!item) {
         m_selectedVideoPath.clear();
+        m_editVideoNoteButton->setEnabled(false);
         m_details->setText(QStringLiteral("Select a video to view file info and tags."));
         for (QLabel *thumbnail : m_detailSampleLabels) {
             thumbnail->setText(QStringLiteral("Select a video"));
@@ -1115,6 +1166,7 @@ void MainWindow::showDetails(QListWidgetItem *item)
     Video video = m_database.findById(id);
     if (video.id != id) return;
     m_selectedVideoPath = video.filePath;
+    m_editVideoNoteButton->setEnabled(true);
 
     // Probe metadata off the UI thread so slow files cannot block selection.
     if (video.durationMs <= 0 && !video.filePath.isEmpty() && QFileInfo::exists(video.filePath)) {
@@ -1183,6 +1235,9 @@ void MainWindow::showDetails(QListWidgetItem *item)
     const QString audioCodecStr = video.audioCodec.isEmpty() ? QStringLiteral("Unknown") : video.audioCodec;
     const QString containerStr = video.containerFormat.isEmpty() ? QStringLiteral("Unknown") : video.containerFormat.toUpper();
     const QString favoriteStr = video.favorite ? QStringLiteral("Registered (★)") : QStringLiteral("Not Registered");
+    const QString noteText = video.note.isEmpty()
+        ? QStringLiteral("No note")
+        : video.note.toHtmlEscaped().replace(QLatin1Char('\n'), QStringLiteral("<br>"));
 
     m_details->setText(QStringLiteral(
         "<h2>%1</h2>"
@@ -1210,7 +1265,8 @@ void MainWindow::showDetails(QListWidgetItem *item)
         .arg(QDateTime::fromSecsSinceEpoch(video.fileMtime).toString(QStringLiteral("yyyy/MM/dd hh:mm")))
         .arg(favoriteStr)
         .arg(video.playCount)
-        .arg(tags.isEmpty() ? QStringLiteral("Unknown") : tags.toHtmlEscaped()));
+        .arg(tags.isEmpty() ? QStringLiteral("Unknown") : tags.toHtmlEscaped())
+        .append(QStringLiteral("<hr><h3>Note</h3><p>%1</p>").arg(noteText)));
 
     for (int index = 0; index < m_detailSampleLabels.size(); ++index) {
         QLabel *thumbnail = m_detailSampleLabels.at(index);
@@ -1233,6 +1289,39 @@ void MainWindow::showDetails(QListWidgetItem *item)
     if (video.durationMs > 0) {
         m_thumbnailService.generateSamples(video.filePath, video.durationMs);
     }
+}
+
+void MainWindow::editVideoNote()
+{
+    QListWidgetItem *item = m_videoList->currentItem();
+    if (!item) return;
+
+    const qint64 videoId = item->data(Qt::UserRole).toLongLong();
+    const Video video = m_database.findById(videoId);
+    if (video.id != videoId) return;
+
+    bool accepted = false;
+    const QString note = QInputDialog::getMultiLineText(
+        this, QStringLiteral("Edit Note"),
+        QStringLiteral("Note for %1:").arg(video.fileName),
+        video.note, &accepted);
+    if (!accepted) return;
+
+    QString error;
+    if (!m_database.updateVideoNote(videoId, note, &error)) {
+        statusBar()->showMessage(QStringLiteral("Could not update video note: %1").arg(error));
+        return;
+    }
+
+    refreshVideos();
+    for (int row = 0; row < m_videoList->count(); ++row) {
+        QListWidgetItem *updatedItem = m_videoList->item(row);
+        if (updatedItem->data(Qt::UserRole).toLongLong() != videoId) continue;
+        m_videoList->setCurrentItem(updatedItem);
+        showDetails(updatedItem);
+        return;
+    }
+    showDetails(nullptr);
 }
 
 void MainWindow::toggleFavorite()

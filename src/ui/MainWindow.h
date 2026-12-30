@@ -47,6 +47,7 @@ private slots:
     void showVideoContextMenu(const QPoint &position);
     void showTagContextMenu(const QPoint &position);
     void assignTagsToVideo();
+    void editVideoNote();
     void selectTag(QTreeWidgetItem *item, int column);
     void showScanResult(int count, bool complete, const QStringList &errors);
 
@@ -67,6 +68,9 @@ private:
     ThumbnailService m_thumbnailService;
     MediaScanner m_scanner;
     QLineEdit *m_search = nullptr;
+    QAction *m_addFolderAction = nullptr;
+    QAction *m_removeFolderAction = nullptr;
+    QAction *m_scanAction = nullptr;
     QAction *m_generateAllThumbnailsAction = nullptr;
     QLabel *m_bulkThumbnailStatus = nullptr;
     QComboBox *m_folderSelector = nullptr;
@@ -82,6 +86,7 @@ private:
     TagManager *m_tagManager = nullptr;
     QListWidget *m_videoList = nullptr;
     QLabel *m_details = nullptr;
+    QPushButton *m_editVideoNoteButton = nullptr;
     QList<QLabel *> m_detailSampleLabels;
     QString m_currentFolder;
     QString m_selectedVideoPath;
