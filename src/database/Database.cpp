@@ -64,6 +64,18 @@ QString likeContainsPattern(QString text)
     return QStringLiteral("%") + text + QLatin1Char('%');
 }
 
+bool isTrigramSearchTerm(const QString &text)
+{
+    return !text.contains(QChar::Null) && text.toUcs4().size() >= 3;
+}
+
+QString ftsPhrase(const QString &text)
+{
+    QString escaped = text;
+    escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    return QLatin1Char('"') + escaped + QLatin1Char('"');
+}
+
 bool parseTagData(const QJsonDocument &document, ParsedTagData *data, QString *error)
 {
     if (!data) return setError(error, QStringLiteral("Tag data output is unavailable."));
@@ -207,6 +219,7 @@ Database::~Database()
 
 bool Database::open(QString *error, bool *created)
 {
+    m_trigramSearchIndexAvailable = false;
     const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
     if (!QDir().mkpath(dataDir)) {
         if (error) *error = QStringLiteral("管理データフォルダを作成できません: %1").arg(dataDir);
@@ -267,7 +280,74 @@ bool Database::open(QString *error, bool *created)
         }
     }
 
+    QString trigramIndexError;
+    if (!ensureTrigramSearchIndex(&trigramIndexError)) {
+        qWarning() << "FTS5 trigram search is unavailable; falling back to LIKE search:"
+                   << trigramIndexError;
+    }
+
     if (created) *created = !databaseAlreadyExists;
+    return true;
+}
+
+bool Database::ensureTrigramSearchIndex(QString *error)
+{
+    if (!m_database.transaction()) {
+        return setError(error, QStringLiteral("Could not start trigram search index transaction: %1")
+                                   .arg(m_database.lastError().text()));
+    }
+
+    auto fail = [this, error](const QString &message) {
+        m_database.rollback();
+        return setError(error, message);
+    };
+
+    QSqlQuery query(m_database);
+    if (!query.exec(QStringLiteral(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_search_fts'"))) {
+        return fail(QStringLiteral("Could not inspect trigram search index: %1")
+                        .arg(query.lastError().text()));
+    }
+    const bool indexAlreadyExists = query.next();
+    query.finish();
+
+    const QStringList statements = {
+        QStringLiteral(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS video_search_fts "
+            "USING fts5(file_name, note, tokenize='trigram')"),
+        QStringLiteral("DROP TRIGGER IF EXISTS videos_search_fts_after_insert"),
+        QStringLiteral("DROP TRIGGER IF EXISTS videos_search_fts_after_update"),
+        QStringLiteral(
+            "CREATE TRIGGER IF NOT EXISTS videos_search_fts_after_note_update "
+            "AFTER UPDATE OF note ON videos BEGIN "
+            "DELETE FROM video_search_fts WHERE rowid=old.id; "
+            "INSERT INTO video_search_fts(rowid, file_name, note) "
+            "VALUES (new.id, new.file_name, COALESCE(new.note, '')); END"),
+        QStringLiteral(
+            "CREATE TRIGGER IF NOT EXISTS videos_search_fts_after_delete "
+            "AFTER DELETE ON videos BEGIN "
+            "DELETE FROM video_search_fts WHERE rowid=old.id; END")
+    };
+    for (const QString &statement : statements) {
+        if (!query.exec(statement)) {
+            return fail(QStringLiteral("Could not create trigram search index: %1")
+                            .arg(query.lastError().text()));
+        }
+    }
+
+    if (!indexAlreadyExists &&
+        !query.exec(QStringLiteral(
+            "INSERT INTO video_search_fts(rowid, file_name, note) "
+            "SELECT id, file_name, COALESCE(note, '') FROM videos"))) {
+        return fail(QStringLiteral("Could not populate trigram search index: %1")
+                        .arg(query.lastError().text()));
+    }
+
+    if (!m_database.commit()) {
+        return fail(QStringLiteral("Could not commit trigram search index transaction: %1")
+                        .arg(m_database.lastError().text()));
+    }
+    m_trigramSearchIndexAvailable = true;
     return true;
 }
 
@@ -432,11 +512,52 @@ bool Database::upsertVideos(const QList<Video> &videos, QString *error)
     }
 
     query.finish();
+    // All records in this transaction share the timestamp, so they can be reindexed in bulk.
+    if (!refreshTrigramSearchIndex(now, error)) {
+        m_database.rollback();
+        return false;
+    }
     if (!m_database.commit()) {
         const QString message = m_database.lastError().text();
         m_database.rollback();
         if (error) *error = QStringLiteral("Could not commit video registration: %1").arg(message);
         return false;
+    }
+    return true;
+}
+
+bool Database::refreshTrigramSearchIndex(qint64 updateTimestamp, QString *error)
+{
+    if (!m_trigramSearchIndexAvailable) return true;
+
+    QSqlQuery query(m_database);
+    if (!query.prepare(QStringLiteral(
+            "DELETE FROM video_search_fts WHERE rowid IN ("
+            "SELECT v.id FROM videos v "
+            "LEFT JOIN video_search_fts f ON f.rowid=v.id "
+            "WHERE v.updated_at=? AND (f.rowid IS NULL OR f.file_name IS NOT v.file_name "
+            "OR f.note IS NOT COALESCE(v.note, '')))"))) {
+        return setError(error, QStringLiteral("Could not prepare trigram search index cleanup: %1")
+                                   .arg(query.lastError().text()));
+    }
+    query.addBindValue(updateTimestamp);
+    if (!query.exec()) {
+        return setError(error, QStringLiteral("Could not remove stale trigram search entries: %1")
+                                   .arg(query.lastError().text()));
+    }
+    if (!query.prepare(QStringLiteral(
+            "INSERT INTO video_search_fts(rowid, file_name, note) "
+            "SELECT v.id, v.file_name, COALESCE(v.note, '') FROM videos v "
+            "LEFT JOIN video_search_fts f ON f.rowid=v.id "
+            "WHERE v.updated_at=? AND (f.rowid IS NULL OR f.file_name IS NOT v.file_name "
+            "OR f.note IS NOT COALESCE(v.note, ''))"))) {
+        return setError(error, QStringLiteral("Could not prepare trigram search index refresh: %1")
+                                   .arg(query.lastError().text()));
+    }
+    query.addBindValue(updateTimestamp);
+    if (!query.exec()) {
+        return setError(error, QStringLiteral("Could not refresh trigram search entries: %1")
+                                   .arg(query.lastError().text()));
     }
     return true;
 }
@@ -511,14 +632,21 @@ bool Database::searchVideosLight(QList<VideoLightItem> *result, const QString &q
     result->clear();
 
     QSqlQuery query(m_database);
-    const bool hasText = !queryText.trimmed().isEmpty();
+    const QString searchText = queryText.trimmed();
+    const bool hasText = !searchText.isEmpty();
+    const bool useTrigramIndex = hasText && m_trigramSearchIndexAvailable &&
+                                 isTrigramSearchTerm(searchText);
     QString sql = QStringLiteral(
         "WITH filtered AS (SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.is_favorite, v.play_count "
         "FROM videos v");
-    if (hasText) sql += QStringLiteral(" NOT INDEXED");
+    if (hasText && !useTrigramIndex) sql += QStringLiteral(" NOT INDEXED");
     sql += QStringLiteral(" WHERE 1=1");
     if (tagId > 0) {
         sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
+    }
+    if (useTrigramIndex) {
+        sql += QStringLiteral(
+            " AND v.id IN (SELECT rowid FROM video_search_fts WHERE video_search_fts MATCH ?)");
     }
     if (hasText) {
         sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
@@ -550,8 +678,9 @@ bool Database::searchVideosLight(QList<VideoLightItem> *result, const QString &q
         return setError(error, QStringLiteral("Video search query preparation failed: %1").arg(message));
     }
     if (tagId > 0) query.addBindValue(tagId);
+    if (useTrigramIndex) query.addBindValue(ftsPhrase(searchText));
     if (hasText) {
-        const QString pattern = likeContainsPattern(queryText.trimmed());
+        const QString pattern = likeContainsPattern(searchText);
         query.addBindValue(pattern);
         query.addBindValue(pattern);
     }
@@ -595,11 +724,18 @@ bool Database::countVideosLight(int *count, const QString &queryText, qint64 tag
     *count = 0;
 
     QSqlQuery query(m_database);
-    const bool hasText = !queryText.trimmed().isEmpty();
+    const QString searchText = queryText.trimmed();
+    const bool hasText = !searchText.isEmpty();
+    const bool useTrigramIndex = hasText && m_trigramSearchIndexAvailable &&
+                                 isTrigramSearchTerm(searchText);
     QString sql = QStringLiteral(
         "WITH filtered AS (SELECT v.id, v.file_name, v.file_size FROM videos v WHERE 1=1");
     if (tagId > 0) {
         sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
+    }
+    if (useTrigramIndex) {
+        sql += QStringLiteral(
+            " AND v.id IN (SELECT rowid FROM video_search_fts WHERE video_search_fts MATCH ?)");
     }
     if (hasText) {
         sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
@@ -626,8 +762,9 @@ bool Database::countVideosLight(int *count, const QString &queryText, qint64 tag
         return setError(error, QStringLiteral("Video count query preparation failed: %1").arg(message));
     }
     if (tagId > 0) query.addBindValue(tagId);
+    if (useTrigramIndex) query.addBindValue(ftsPhrase(searchText));
     if (hasText) {
-        const QString pattern = likeContainsPattern(queryText.trimmed());
+        const QString pattern = likeContainsPattern(searchText);
         query.addBindValue(pattern);
         query.addBindValue(pattern);
     }
@@ -652,7 +789,10 @@ QList<Video> Database::searchVideos(const QString &queryText, qint64 tagId) cons
 {
     QList<Video> result;
     QSqlQuery query(m_database);
-    const bool hasText = !queryText.trimmed().isEmpty();
+    const QString searchText = queryText.trimmed();
+    const bool hasText = !searchText.isEmpty();
+    const bool useTrigramIndex = hasText && m_trigramSearchIndexAvailable &&
+                                 isTrigramSearchTerm(searchText);
     if (tagId <= 0 && !hasText) {
         query.prepare(QStringLiteral("SELECT id, file_path, file_name, file_size, file_mtime, duration_ms, width, height, video_codec, audio_codec, container_format, rating, note, is_favorite, play_count FROM videos ORDER BY file_name"));
     } else {
@@ -661,13 +801,18 @@ QList<Video> Database::searchVideos(const QString &queryText, qint64 tagId) cons
             "v.video_codec, v.audio_codec, v.container_format, v.rating, v.note, v.is_favorite, v.play_count FROM videos v WHERE 1=1");
         if (tagId > 0) sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
         if (hasText) {
+            if (useTrigramIndex) {
+                sql += QStringLiteral(
+                    " AND v.id IN (SELECT rowid FROM video_search_fts WHERE video_search_fts MATCH ?)");
+            }
             sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
         }
         sql += QStringLiteral(" ORDER BY v.file_name");
         query.prepare(sql);
         if (tagId > 0) query.addBindValue(tagId);
+        if (useTrigramIndex) query.addBindValue(ftsPhrase(searchText));
         if (hasText) {
-            const QString pattern = likeContainsPattern(queryText.trimmed());
+            const QString pattern = likeContainsPattern(searchText);
             query.addBindValue(pattern);
             query.addBindValue(pattern);
         }

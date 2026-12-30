@@ -209,6 +209,9 @@ private:
      * @return 成否
      */
     bool migrate(QString *error);
+    bool ensureTrigramSearchIndex(QString *error);
+    bool refreshTrigramSearchIndex(qint64 updateTimestamp, QString *error);
 
     QSqlDatabase m_database; ///< QtのSQLデータベース接続インスタンス
+    bool m_trigramSearchIndexAvailable = false;
 };

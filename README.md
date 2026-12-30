@@ -16,7 +16,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 
 ![LightMediaBrowser quick tour using synthetic sample videos](assets/lightmediabrowser-quick-tour.gif)
 
-> **Status: 0.0.25**
+> **Status: 0.0.26**
 >
 > The core workflow is usable and the application is under active development. Features and internal architecture may change.
 
@@ -80,7 +80,15 @@ The following measurements were recorded on 2026-12-11 with LightMediaBrowser 0.
 
 The folder scanner found all 1,000,000 paths in 9.04 seconds. At that scale, an unfiltered 100-item database page took 0.110 ms and a filename search with one match took 143.483 ms. Search, count, and page results are medians of 21 calls after a warm-up; each batch insert is one transaction.
 
-Schema version 6 adds an index for the default filename order. At 1,000,000 rows, the unfiltered page improved from 774.754 ms to 0.110 ms. Filename substring searches still scan rows and took about 143 ms. The index adds about 77 MiB to the database; inserting 900,000 rows took 8.55 seconds, compared with 6.98 seconds before the index.
+These are historical measurements for version 0.0.21 with schema version 6. At the time, the default filename-order index improved an unfiltered page from 774.754 ms to 0.110 ms, while filename substring searches still scanned rows.
+
+The FTS5 trigram search implementation was measured in Release on the same environment and one-million-video dataset. Searches with terms of at least three Unicode code points use the index to find candidates, then recheck the existing substring condition.
+
+| Videos in database | Filename search (1 match) | Search count |
+| ---: | ---: | ---: |
+| 1,000,000 | 2.030 ms | 2.213 ms |
+
+Compared with the historical results of about 143 ms / 142 ms, search was about 71 times faster and count about 64 times faster. The tradeoff is a 26.38-second batch insert for the final 900,000 videos, compared with 8.55 seconds in the earlier measurement, and about 81 MiB of additional index storage for one million videos. Existing databases build the index synchronously on the next launch. If FTS5 trigram is unavailable, or the search term is shorter than three Unicode code points, the application falls back to the original search.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
@@ -121,7 +129,7 @@ After a complete scan, records and cached thumbnails for files no longer found i
 
 ## Project Status
 
-**Current version: 0.0.25.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
+**Current version: 0.0.26.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
 
 ```text
 Add folder
@@ -299,7 +307,6 @@ lightmediabrowser/
 Possible future improvements include:
 
 * Better handling of moved and deleted files
-* Improved search performance for very large libraries
 * More flexible tag management
 * Library maintenance tools
 * Improved cross-platform packaging

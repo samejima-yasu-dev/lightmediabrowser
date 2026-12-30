@@ -23,6 +23,7 @@ private slots:
     void batchUpsertRollsBackWhenAnyVideoFails();
     void lightVideoQueriesReportDatabaseErrors();
     void literalSearchEscapesLikeMetacharacters();
+    void trigramSearchIndexBackfillsAndTracksMutations();
     void duplicateFilterMatchesFileSizeOrFileName();
     void futureSchemaVersionIsRejected();
     void initialSchemaMigratesToCurrentVersion();
@@ -165,10 +166,13 @@ void DatabaseTest::literalSearchEscapesLikeMetacharacters()
     Video backslashEscapeMatch;
     backslashEscapeMatch.filePath = temporaryDirectory.filePath(QStringLiteral("backslash-escape-match.mp4"));
     backslashEscapeMatch.fileName = QStringLiteral("literalmarker-%1.mp4").arg(suffix);
+    Video literalQuote;
+    literalQuote.filePath = temporaryDirectory.filePath(QStringLiteral("literal-quote.mp4"));
+    literalQuote.fileName = QStringLiteral("literal\"marker-%1.mp4").arg(suffix);
 
     QVERIFY2(database.upsertVideos(
                  {literalPercent, percentWildcardMatch, literalUnderscore, underscoreWildcardMatch,
-                  literalBackslash, backslashEscapeMatch},
+                  literalBackslash, backslashEscapeMatch, literalQuote},
                  &error),
              qPrintable(error));
 
@@ -176,6 +180,7 @@ void DatabaseTest::literalSearchEscapesLikeMetacharacters()
         {QStringLiteral("literal%marker-%1").arg(suffix), literalPercent.fileName},
         {QStringLiteral("literal_marker-%1").arg(suffix), literalUnderscore.fileName},
         {QStringLiteral("literal\\marker-%1").arg(suffix), literalBackslash.fileName},
+        {QStringLiteral("literal\"marker-%1").arg(suffix), literalQuote.fileName},
     };
     for (const auto &[query, expectedFileName] : searches) {
         QList<VideoLightItem> lightResults;
@@ -192,6 +197,118 @@ void DatabaseTest::literalSearchEscapesLikeMetacharacters()
         const QList<Video> results = database.searchVideos(query);
         QCOMPARE(results.size(), 1);
         QCOMPARE(results.first().fileName, expectedFileName);
+    }
+}
+
+void DatabaseTest::trigramSearchIndexBackfillsAndTracksMutations()
+{
+    const QString filePath = QDir::temp().filePath(
+        QStringLiteral("trigram-search-%1.mp4")
+            .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    const QString oldName = QStringLiteral("seedlabel-%1.mp4").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const QString newName = QStringLiteral("freshlabel-%1.mp4").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+    const QString note = QStringLiteral("notemarker-%1").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+
+        Video video;
+        video.filePath = filePath;
+        video.fileName = oldName;
+        QVERIFY2(database.upsertVideo(video, &error), qPrintable(error));
+        QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
+        QSqlQuery query(connection);
+        QVERIFY2(query.exec(QStringLiteral("DROP TABLE IF EXISTS video_search_fts")),
+                 qPrintable(query.lastError().text()));
+    }
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+        QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
+
+        QSqlQuery probe(connection);
+        const bool fts5Supported = probe.exec(QStringLiteral(
+            "CREATE VIRTUAL TABLE temp.fts5_trigram_probe USING fts5(value, tokenize='trigram')"));
+        const auto indexedMatchCount = [&connection](const QString &term) {
+            QSqlQuery matchQuery(connection);
+            if (!matchQuery.prepare(QStringLiteral(
+                    "SELECT count(*) FROM video_search_fts WHERE video_search_fts MATCH ?"))) {
+                return -1;
+            }
+            matchQuery.addBindValue(QStringLiteral("\"%1\"").arg(term));
+            if (!matchQuery.exec() || !matchQuery.next()) return -1;
+            return matchQuery.value(0).toInt();
+        };
+        if (fts5Supported) {
+            QVERIFY2(probe.exec(QStringLiteral("DROP TABLE temp.fts5_trigram_probe")),
+                     qPrintable(probe.lastError().text()));
+            QSqlQuery indexQuery(connection);
+            QVERIFY(indexQuery.exec(QStringLiteral(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_search_fts'")));
+            QVERIFY2(indexQuery.next(), "FTS5 is available but the video search index was not created.");
+            QCOMPARE(indexedMatchCount(oldName), 1);
+        }
+
+        const auto searchCount = [&database, &error](const QString &term) {
+            QList<VideoLightItem> results;
+            if (!database.searchVideosLight(&results, term, 0, false, 0, false, {}, -1, 0,
+                                            &error)) {
+                return -1;
+            }
+            return static_cast<int>(results.size());
+        };
+        QCOMPARE(searchCount(oldName), 1);
+
+        QList<VideoLightItem> shortTermResults;
+        QVERIFY2(database.searchVideosLight(&shortTermResults, oldName.left(2), 0,
+                                            false, 0, false, {}, -1, 0, &error),
+                 qPrintable(error));
+        bool foundByShortTerm = false;
+        for (const VideoLightItem &result : shortTermResults) {
+            if (result.filePath == filePath) foundByShortTerm = true;
+        }
+        QVERIFY(foundByShortTerm);
+
+        Video video;
+        video.filePath = filePath;
+        video.fileName = newName;
+        QVERIFY2(database.upsertVideo(video, &error), qPrintable(error));
+        if (fts5Supported) {
+            QCOMPARE(indexedMatchCount(newName), 1);
+            QCOMPARE(indexedMatchCount(oldName), 0);
+        }
+        QCOMPARE(searchCount(newName), 1);
+
+        QSqlQuery updateNote(connection);
+        QVERIFY(updateNote.prepare(QStringLiteral("UPDATE videos SET note=? WHERE file_path=?")));
+        updateNote.addBindValue(note);
+        updateNote.addBindValue(filePath);
+        QVERIFY2(updateNote.exec(), qPrintable(updateNote.lastError().text()));
+        if (fts5Supported) QCOMPARE(indexedMatchCount(note), 1);
+        QCOMPARE(searchCount(note), 1);
+        QCOMPARE(database.searchVideos(note).size(), 1);
+
+        int count = 0;
+        QVERIFY2(database.countVideosLight(&count, note, 0, false, 0, false, &error),
+                 qPrintable(error));
+        QCOMPARE(count, 1);
+
+        QVERIFY2(database.deleteVideo(filePath, &error), qPrintable(error));
+        if (fts5Supported) {
+            QCOMPARE(indexedMatchCount(newName), 0);
+            QCOMPARE(indexedMatchCount(note), 0);
+        }
+        QCOMPARE(searchCount(newName), 0);
+        QVERIFY2(database.countVideosLight(&count, newName, 0, false, 0, false, &error),
+                 qPrintable(error));
+        QCOMPARE(count, 0);
     }
 }
 

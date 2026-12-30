@@ -132,12 +132,35 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
         return setError(error, QStringLiteral("Could not read SQLite version: %1")
                                           .arg(sqliteVersionQuery.lastError().text()));
     }
+    const QString sqliteVersion = sqliteVersionQuery.value(0).toString();
+    sqliteVersionQuery.finish();
+
+    const QSqlDatabase benchmarkConnection =
+        QSqlDatabase::database(QStringLiteral("lightmediabrowser"), false);
+    QSqlQuery trigramSetupQuery(benchmarkConnection);
+    const bool trigramSupported = trigramSetupQuery.exec(QStringLiteral(
+        "CREATE VIRTUAL TABLE benchmark_trigram_search "
+        "USING fts5(file_name, note, tokenize='trigram')"));
+    const QString trigramSetupError = trigramSupported
+        ? QString()
+        : trigramSetupQuery.lastError().text();
 
     QJsonArray points;
     int previous = 0;
     for (const int count : counts) {
         QList<Video> batch;
         for (int i = previous; i < count; ++i) batch.append(videos.at(i));
+
+        qint64 previousVideoId = 0;
+        if (trigramSupported) {
+            QSqlQuery previousIdQuery(benchmarkConnection);
+            if (!previousIdQuery.exec(QStringLiteral("SELECT COALESCE(MAX(id), 0) FROM videos")) ||
+                !previousIdQuery.next()) {
+                return setError(error, QStringLiteral("Could not read the last indexed video ID: %1")
+                                          .arg(previousIdQuery.lastError().text()));
+            }
+            previousVideoId = previousIdQuery.value(0).toLongLong();
+        }
 
         QElapsedTimer insertTimer;
         insertTimer.start();
@@ -146,10 +169,32 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
         }
         const double insertMilliseconds = static_cast<double>(insertTimer.nsecsElapsed()) / 1'000'000.0;
 
+        double trigramIndexMilliseconds = -1.0;
+        if (trigramSupported) {
+            QElapsedTimer trigramIndexTimer;
+            trigramIndexTimer.start();
+            QSqlQuery indexQuery(benchmarkConnection);
+            if (!indexQuery.prepare(QStringLiteral(
+                    "INSERT INTO benchmark_trigram_search(rowid, file_name, note) "
+                    "SELECT id, file_name, COALESCE(note, '') FROM videos WHERE id > ?"))) {
+                return setError(error, QStringLiteral("Could not prepare trigram index update: %1")
+                                          .arg(indexQuery.lastError().text()));
+            }
+            indexQuery.addBindValue(previousVideoId);
+            if (!indexQuery.exec()) {
+                return setError(error, QStringLiteral("Could not update trigram benchmark index: %1")
+                                          .arg(indexQuery.lastError().text()));
+            }
+            trigramIndexMilliseconds =
+                static_cast<double>(trigramIndexTimer.nsecsElapsed()) / 1'000'000.0;
+        }
+
         const QString queryText = videos.at(count - 1).fileName;
         int searchResultCount = 0;
+        qint64 searchResultId = 0;
         QString searchError;
-        const auto search = [&database, &queryText, &searchResultCount, &searchError] {
+        const auto search = [&database, &queryText, &searchResultCount, &searchResultId,
+                             &searchError] {
             QList<VideoLightItem> results;
             QString queryError;
             if (!database.searchVideosLight(&results, queryText, 0, false, 0, false,
@@ -158,6 +203,7 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
                 return false;
             }
             searchResultCount = results.size();
+            if (!results.isEmpty()) searchResultId = results.first().id;
             return searchResultCount == 1;
         };
         const double searchMedian = medianMilliseconds(search);
@@ -183,6 +229,76 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
             return setError(error, countError.isEmpty()
                 ? QStringLiteral("Search count did not return exactly one matching video.")
                 : countError);
+        }
+
+        double trigramSearchMedian = -1.0;
+        double trigramCountMedian = -1.0;
+        int trigramResultCount = 0;
+        if (trigramSupported) {
+            QString matchPhrase = queryText;
+            matchPhrase.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+            matchPhrase = QLatin1Char('"') + matchPhrase + QLatin1Char('"');
+
+            QString trigramSearchError;
+            const auto trigramSearch = [&benchmarkConnection, &matchPhrase, &searchResultCount,
+                                        &searchResultId, &trigramResultCount,
+                                        &trigramSearchError] {
+                QSqlQuery query(benchmarkConnection);
+                if (!query.prepare(QStringLiteral(
+                        "SELECT rowid FROM benchmark_trigram_search "
+                        "WHERE benchmark_trigram_search MATCH ?"))) {
+                    trigramSearchError = query.lastError().text();
+                    return false;
+                }
+                query.addBindValue(matchPhrase);
+                if (!query.exec()) {
+                    trigramSearchError = query.lastError().text();
+                    return false;
+                }
+
+                qint64 resultId = 0;
+                trigramResultCount = 0;
+                while (query.next()) {
+                    resultId = query.value(0).toLongLong();
+                    ++trigramResultCount;
+                }
+                if (query.lastError().isValid()) {
+                    trigramSearchError = query.lastError().text();
+                    return false;
+                }
+                return trigramResultCount == searchResultCount
+                    && (trigramResultCount != 1 || resultId == searchResultId);
+            };
+            trigramSearchMedian = medianMilliseconds(trigramSearch);
+            if (trigramSearchMedian < 0.0) {
+                return setError(error, trigramSearchError.isEmpty()
+                    ? QStringLiteral("Trigram search did not match the baseline results.")
+                    : QStringLiteral("Trigram search failed: %1").arg(trigramSearchError));
+            }
+
+            QString trigramCountError;
+            const auto trigramCountSearch = [&benchmarkConnection, &matchPhrase,
+                                             &searchResultCount, &trigramCountError] {
+                QSqlQuery query(benchmarkConnection);
+                if (!query.prepare(QStringLiteral(
+                        "SELECT COUNT(*) FROM benchmark_trigram_search "
+                        "WHERE benchmark_trigram_search MATCH ?"))) {
+                    trigramCountError = query.lastError().text();
+                    return false;
+                }
+                query.addBindValue(matchPhrase);
+                if (!query.exec() || !query.next()) {
+                    trigramCountError = query.lastError().text();
+                    return false;
+                }
+                return query.value(0).toInt() == searchResultCount;
+            };
+            trigramCountMedian = medianMilliseconds(trigramCountSearch);
+            if (trigramCountMedian < 0.0) {
+                return setError(error, trigramCountError.isEmpty()
+                    ? QStringLiteral("Trigram count did not match the baseline result count.")
+                    : QStringLiteral("Trigram count failed: %1").arg(trigramCountError));
+            }
         }
 
         const int expectedPageSize = qMin(count, PageSize);
@@ -212,19 +328,29 @@ bool runDatabaseBenchmark(const QString &videoDirectory, const QList<int> &count
         point.insert(QStringLiteral("count_median_ms"), countMedian);
         point.insert(QStringLiteral("page_size"), expectedPageSize);
         point.insert(QStringLiteral("page_median_ms"), pageMedian);
+        if (trigramSupported) {
+            point.insert(QStringLiteral("fts5_trigram_index_ms"), trigramIndexMilliseconds);
+            point.insert(QStringLiteral("fts5_trigram_result_count"), trigramResultCount);
+            point.insert(QStringLiteral("fts5_trigram_search_median_ms"), trigramSearchMedian);
+            point.insert(QStringLiteral("fts5_trigram_count_median_ms"), trigramCountMedian);
+        }
         points.append(point);
         previous = count;
     }
 
     report->insert(QStringLiteral("database_path"), databasePath);
     report->insert(QStringLiteral("qt_version"), QString::fromLatin1(qVersion()));
-    report->insert(QStringLiteral("sqlite_version"), sqliteVersionQuery.value(0).toString());
+    report->insert(QStringLiteral("sqlite_version"), sqliteVersion);
     const QString buildType = QString::fromLatin1(LMB_BENCHMARK_BUILD_TYPE);
     report->insert(QStringLiteral("build_type"),
                    buildType.isEmpty() ? QStringLiteral("unspecified") : buildType);
     report->insert(QStringLiteral("scanned_video_count"), finishedCount);
     report->insert(QStringLiteral("scan_ms"), scanMilliseconds);
     report->insert(QStringLiteral("search_samples"), SearchSamples);
+    report->insert(QStringLiteral("fts5_trigram_supported"), trigramSupported);
+    if (!trigramSupported) {
+        report->insert(QStringLiteral("fts5_trigram_error"), trigramSetupError);
+    }
     report->insert(QStringLiteral("points"), points);
     return true;
 }

@@ -70,6 +70,17 @@ void DatabaseBenchmarkTest::reportsScannedVideosAndSearchMeasurements()
     QCOMPARE(points.at(1).toObject().value(QStringLiteral("search_result_count")).toInt(), 1);
     QVERIFY(points.at(1).toObject().value(QStringLiteral("search_median_ms")).toDouble() >= 0.0);
     QVERIFY(points.at(1).toObject().value(QStringLiteral("count_median_ms")).toDouble() >= 0.0);
+    const QJsonValue trigramSupport = report.value(QStringLiteral("fts5_trigram_supported"));
+    QVERIFY(trigramSupport.isBool());
+    if (trigramSupport.toBool()) {
+        const QJsonObject point = points.at(1).toObject();
+        QCOMPARE(point.value(QStringLiteral("fts5_trigram_result_count")).toInt(), 1);
+        QVERIFY(point.value(QStringLiteral("fts5_trigram_index_ms")).toDouble() >= 0.0);
+        QVERIFY(point.value(QStringLiteral("fts5_trigram_search_median_ms")).toDouble() >= 0.0);
+        QVERIFY(point.value(QStringLiteral("fts5_trigram_count_median_ms")).toDouble() >= 0.0);
+    } else {
+        QVERIFY(!report.value(QStringLiteral("fts5_trigram_error")).toString().isEmpty());
+    }
 }
 
 void DatabaseBenchmarkTest::refusesToReuseAnExistingDatabase()

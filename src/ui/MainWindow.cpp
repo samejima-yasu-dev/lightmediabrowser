@@ -347,7 +347,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.25"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.26"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
