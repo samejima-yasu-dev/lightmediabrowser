@@ -25,6 +25,7 @@ void TagManager::refresh()
 
     QMap<QString, QTreeWidgetItem *> categories;
     for (const TagInfo &tag : m_database->tagsWithCategories()) {
+        // タグが0件のカテゴリもツリーから消えないよう、カテゴリ行を先に作る。
         if (!categories.contains(tag.category)) {
             categories.insert(tag.category, new QTreeWidgetItem(m_tree, {tag.category}));
         }

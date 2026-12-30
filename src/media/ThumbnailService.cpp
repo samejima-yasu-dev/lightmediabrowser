@@ -20,6 +20,7 @@ namespace
 constexpr int SampleCount = 3;
 constexpr int BulkThumbnailWorkerCount = 2;
 
+/** キャッシュを再利用する前に、所定サイズと画像としての読み込み可否を確認する。 */
 bool isValidThumbnail(const QString &path)
 {
     QImageReader reader(path);
@@ -32,6 +33,10 @@ QString thumbnailCacheDirectory()
         + QStringLiteral("/thumbnails");
 }
 
+/**
+ * 指定時刻を順に試してサムネイルを作成し、一時ファイルからキャッシュへ確定する。
+ * 一括生成から呼ばれた場合は、処理中のキャンセル要求も監視する。
+ */
 bool createThumbnail(const QString &videoPath, const QList<qint64> &timestampsMs,
                      const QString &thumbnailPath, QString *error,
                      const std::atomic_bool *cancelRequested = nullptr,
@@ -233,6 +238,7 @@ void ThumbnailService::cancelGenerateAll()
 
 void ThumbnailService::runBulkWorker()
 {
+    // 複数workerでキューを共有し、同じキャッシュを通常生成と二重に書かないようロックする。
     while (true) {
         QString videoPath;
         QString thumbnailPath;

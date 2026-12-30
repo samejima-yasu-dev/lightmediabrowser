@@ -44,6 +44,7 @@ bool MediaScanner::scanFolders(const QStringList &folders)
         QSet<QString> visitedDirectories;
         QSet<QString> discoveredPaths;
 
+        // canonical pathで訪問済み判定し、シンボリックリンクによる循環や重複走査を避ける。
         for (const QString &folder : folders) {
             if (folder.isEmpty()) continue;
             visitedDirectories.clear();

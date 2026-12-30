@@ -15,11 +15,13 @@ constexpr int BackupCount = 3;
 QString g_logPath;
 QMutex g_logMutex;
 
+/** 現在のログパスに対応する世代バックアップ名を返す。 */
 QString backupPath(int index)
 {
     return g_logPath + QStringLiteral(".%1").arg(index);
 }
 
+/** ログが上限サイズに達した場合、古い世代を順に入れ替える。 */
 void rotateIfNeeded()
 {
     QFile log(g_logPath);
@@ -32,6 +34,7 @@ void rotateIfNeeded()
     QFile::rename(g_logPath, backupPath(1));
 }
 
+/** Qtメッセージを排他制御しながらUTC時刻付きで追記する。 */
 void diagnosticMessageHandler(QtMsgType type, const QMessageLogContext &context, const QString &message)
 {
     Q_UNUSED(context)

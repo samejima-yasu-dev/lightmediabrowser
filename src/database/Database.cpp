@@ -45,6 +45,7 @@ struct ParsedTagData
     QList<ImportedVideo> videos;
 };
 
+/** エラー出力が指定されていれば設定し、失敗を表すfalseを返す。 */
 bool setError(QString *error, const QString &message)
 {
     if (error) *error = message;
@@ -53,11 +54,13 @@ bool setError(QString *error, const QString &message)
 
 QString tagKey(const QString &category, const QString &name)
 {
+    // カテゴリ名とタグ名の組を、NUL区切りの単一キーにまとめる。
     return category + QChar::Null + name;
 }
 
 QString likeContainsPattern(QString text)
 {
+    // LIKEのワイルドカードを文字として扱い、検索語を部分一致条件へ変換する。
     text.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
     text.replace(QLatin1Char('%'), QStringLiteral("\\%"));
     text.replace(QLatin1Char('_'), QStringLiteral("\\_"));
@@ -66,16 +69,25 @@ QString likeContainsPattern(QString text)
 
 bool isTrigramSearchTerm(const QString &text)
 {
+    // trigram索引を使える長さだけを対象にし、短い検索語はLIKE検索へフォールバックする。
     return !text.contains(QChar::Null) && text.toUcs4().size() >= 3;
 }
 
 QString ftsPhrase(const QString &text)
 {
+    // FTSのフレーズ検索として扱うため、入力中の引用符を二重化して囲む。
     QString escaped = text;
     escaped.replace(QLatin1Char('"'), QStringLiteral("\"\""));
     return QLatin1Char('"') + escaped + QLatin1Char('"');
 }
 
+/**
+ * @brief タグデータJSONを検証し、DBへ適用できる中間形式に変換する。
+ * @param document 読み込んだJSON
+ * @param data 検証済みデータの格納先
+ * @param error 失敗時のエラーメッセージ格納先
+ * @return 形式・参照整合性が有効な場合はtrue
+ */
 bool parseTagData(const QJsonDocument &document, ParsedTagData *data, QString *error)
 {
     if (!data) return setError(error, QStringLiteral("Tag data output is unavailable."));
@@ -291,6 +303,7 @@ bool Database::open(QString *error, bool *created,
     return true;
 }
 
+// 索引の作成とトリガー設定を同一トランザクションで完了させ、途中状態を残さない。
 bool Database::ensureTrigramSearchIndex(const SearchIndexProgressCallback &progress,
                                         QString *error)
 {
@@ -338,6 +351,7 @@ bool Database::ensureTrigramSearchIndex(const SearchIndexProgressCallback &progr
     }
 
     if (!indexAlreadyExists) {
+        // 大きなライブラリでも進捗を通知できるよう、ID順の小さなバッチでバックフィルする。
         QSqlQuery countQuery(m_database);
         if (!countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM videos")) ||
             !countQuery.next()) {
@@ -451,6 +465,7 @@ bool Database::migrate(QString *error)
         hasCreatedAtColumn = hasCreatedAtColumn || column == QStringLiteral("created_at");
     }
 
+    // 旧形式のフラットなタグ表をカテゴリ付き形式へ移行するとき、既存割り当ても退避して戻す。
     if (hasTagsTable && !hasCategoryColumn) {
         QSqlQuery linkColumns(m_database);
         if (!linkColumns.exec(QStringLiteral("PRAGMA table_info(video_tags)"))) {
@@ -588,6 +603,7 @@ bool Database::refreshTrigramSearchIndex(qint64 updateTimestamp, QString *error)
 {
     if (!m_trigramSearchIndexAvailable) return true;
 
+    // 同じ更新時刻を持つ動画だけを対象にし、登録バッチごとの索引更新をまとめる。
     QSqlQuery query(m_database);
     if (!query.prepare(QStringLiteral(
             "DELETE FROM video_search_fts WHERE rowid IN ("
@@ -712,6 +728,7 @@ bool Database::searchVideosLight(QList<VideoLightItem> *result, const QString &q
     const bool hasText = !searchText.isEmpty();
     const bool useTrigramIndex = hasText && m_trigramSearchIndexAvailable &&
                                  isTrigramSearchTerm(searchText);
+    // FTSで候補を絞った後もLIKE条件で照合し、部分一致の仕様を維持する。
     QString sql = QStringLiteral(
         "WITH filtered AS (SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.is_favorite, v.play_count "
         "FROM videos v");

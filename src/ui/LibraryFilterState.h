@@ -2,6 +2,7 @@
 
 #include <QString>
 
+/** @brief 動画一覧に適用する検索語、絞り込み条件、並び順 */
 struct LibraryFilterState
 {
     QString query;
@@ -11,6 +12,9 @@ struct LibraryFilterState
     int minPlayCount = 0;
     QString sortKey;
 
+    /**
+     * @brief 対応する並び順キーだけを返し、不正値は名前順に正規化する。
+     */
     QString normalizedSortKey() const
     {
         const QString key = sortKey.trimmed();

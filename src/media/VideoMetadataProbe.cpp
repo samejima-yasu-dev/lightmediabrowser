@@ -55,6 +55,7 @@ VideoMetadataProbeResult probeVideoMetadata(const Video &video)
     if (duration > 0) result.video.durationMs = static_cast<qint64>(duration * 1000.0);
     result.video.containerFormat = format.value(QStringLiteral("format_name")).toString()
                                        .section(QLatin1Char(','), 0, 0).toUpper();
+    // 複数ストリームがある場合も、表示用には最初の映像・音声ストリームを採用する。
     for (const QJsonValue &streamValue : root.value(QStringLiteral("streams")).toArray()) {
         const QJsonObject stream = streamValue.toObject();
         const QString codec = stream.value(QStringLiteral("codec_name")).toString().toUpper();

@@ -20,10 +20,11 @@ struct TagInfo
     QString category;   ///< 大項目（カテゴリ）名
 };
 
+/** @brief タグデータのインポートで一致・不一致となった動画件数 */
 struct TagDataImportSummary
 {
-    int matchedVideos = 0;
-    int unmatchedVideos = 0;
+    int matchedVideos = 0;   ///< ファイルパスが一致した動画数
+    int unmatchedVideos = 0; ///< 対応する動画がなくスキップされた動画数
 };
 
 /**
@@ -46,6 +47,7 @@ struct VideoLightItem
 class Database
 {
 public:
+    /** @brief 検索索引作成時の処理済み件数と総件数を通知するコールバック */
     using SearchIndexProgressCallback = std::function<void(qint64 completed, qint64 total)>;
 
     Database();
@@ -55,6 +57,7 @@ public:
      * @brief データベース接続を開き、必要に応じて自動マイグレーションを実行する
      * @param error エラーメッセージ格納用ポインタ
      * @param created 成功時に新規データベースを作成したかを格納するポインタ
+     * @param indexProgress 新規検索索引の同期バックフィル進捗を受け取るコールバック（通知専用）
      * @return 成功した場合はtrue、失敗した場合はfalse
      */
     bool open(QString *error = nullptr, bool *created = nullptr,
@@ -73,6 +76,12 @@ public:
      * @param result 検索結果の格納先（成功時に空の場合は一致する動画なし）
      * @param query 検索キーワード
      * @param tagId 絞り込み対象のタグID（0はタグ指定なし）
+     * @param favoritesOnly お気に入り動画だけに絞るか
+     * @param minPlayCount 最小再生回数（0は絞り込みなし）
+     * @param duplicatesOnly 重複候補だけに絞るか
+     * @param sortKey 一覧の並び順（newest/name/size/plays）
+     * @param limit 取得件数（負数は上限なし）
+     * @param offset 取得開始位置（負数は0として扱う）
      * @param error 失敗時のエラーメッセージ格納先
      * @return クエリが成功した場合はtrue
      */
@@ -85,6 +94,9 @@ public:
      * @param count 件数の格納先（成功時に0の場合は一致する動画なし）
      * @param query 検索キーワード
      * @param tagId 絞り込み対象のタグID（0はタグ指定なし）
+     * @param favoritesOnly お気に入り動画だけに絞るか
+     * @param minPlayCount 最小再生回数（0は絞り込みなし）
+     * @param duplicatesOnly 重複候補だけに絞るか
      * @param error 失敗時のエラーメッセージ格納先
      * @return クエリが成功した場合はtrue
      */
@@ -105,6 +117,12 @@ public:
      * @return タグ名のリスト
      */
     QList<QString> tagsForVideo(qint64 videoId) const;
+
+    /**
+     * @brief 動画に割り当てられたタグIDを取得する
+     * @param videoId 動画の主キーID
+     * @return タグIDのリスト
+     */
     QList<qint64> tagIdsForVideo(qint64 videoId) const;
 
     /**
@@ -119,9 +137,31 @@ public:
      */
     QList<TagInfo> tagsWithCategories() const;
 
+    /**
+     * @brief カテゴリ、タグ割り当て、メモをエクスポート用JSONに変換する
+     * @param document JSONドキュメントの格納先
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool exportTagData(QJsonDocument *document, QString *error = nullptr) const;
+
+    /**
+     * @brief インポート内容を検証し、完全一致する動画パスの件数を調べる
+     * @param document インポートするJSON
+     * @param summary 一致・不一致件数の格納先
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool inspectTagDataImport(const QJsonDocument &document, TagDataImportSummary *summary,
                               QString *error = nullptr) const;
+
+    /**
+     * @brief タグ定義を追加し、一致する動画のメモとタグ割り当てを置き換える
+     * @param document インポートするJSON
+     * @param summary 更新・スキップ件数の格納先
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool importTagData(const QJsonDocument &document, TagDataImportSummary *summary,
                        QString *error = nullptr);
 
@@ -174,12 +214,30 @@ public:
      * @return 成否
      */
     bool upsertVideo(const Video &video, QString *error = nullptr);
+
+    /**
+     * @brief 複数動画を1トランザクションで登録または更新する
+     * @param videos 登録する動画情報
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool upsertVideos(const QList<Video> &videos, QString *error = nullptr);
 
     /**
      * @brief スキャンで既存情報を上書きせず、動画メタデータのみを保存する
+     * @param video 保存するメタデータ
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
      */
     bool updateVideoMetadata(const Video &video, QString *error = nullptr);
+
+    /**
+     * @brief 動画のメモを保存し、利用可能な検索索引もトリガーで更新する
+     * @param videoId 動画の主キーID
+     * @param note 保存するメモ
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool updateVideoNote(qint64 videoId, const QString &note, QString *error = nullptr);
 
     /**
@@ -214,7 +272,21 @@ private:
      * @return 成否
      */
     bool migrate(QString *error);
+
+    /**
+     * @brief trigram索引と更新・削除用トリガーを用意し、既存動画を索引化する
+     * @param progress バックフィルの進捗通知先
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return FTS5索引を利用可能にできた場合はtrue
+     */
     bool ensureTrigramSearchIndex(const SearchIndexProgressCallback &progress, QString *error);
+
+    /**
+     * @brief 指定時刻に更新された動画のうち、検索索引と不一致の行を再索引化する
+     * @param updateTimestamp 対象動画の更新時刻
+     * @param error 失敗時のエラーメッセージ格納先
+     * @return 成否
+     */
     bool refreshTrigramSearchIndex(qint64 updateTimestamp, QString *error);
 
     QSqlDatabase m_database; ///< QtのSQLデータベース接続インスタンス

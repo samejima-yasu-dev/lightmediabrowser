@@ -50,6 +50,7 @@
 
 namespace
 {
+/** Documentsフォルダーを優先し、利用できない場合はホーム直下の既定JSONパスを返す。 */
 QString defaultTagDataFilePath()
 {
     QString directory = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
@@ -57,6 +58,10 @@ QString defaultTagDataFilePath()
     return QDir(directory).filePath(QStringLiteral("LightMediaBrowser-tag-data.json"));
 }
 
+/**
+ * @brief シンボリックリンクを考慮して、ファイルがフォルダー配下にあるか判定する。
+ * canonical pathが得られない場合は絶対パスを使う。
+ */
 bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
 {
     const QFileInfo fileInfo(filePath);
@@ -74,6 +79,9 @@ bool isPathWithinFolder(const QString &filePath, const QString &folderPath)
         && !QDir::isAbsolutePath(relativePath);
 }
 
+/**
+ * @brief 動画が指定フォルダー内にあり、ほかの登録フォルダーには含まれないか判定する。
+ */
 bool isVideoOnlyInFolder(const VideoLightItem &video, const QString &folder,
                          const QStringList &registeredFolders)
 {
@@ -84,6 +92,15 @@ bool isVideoOnlyInFolder(const VideoLightItem &video, const QString &folder,
     return true;
 }
 
+/**
+ * @brief 登録解除後に参照元がなくなる動画レコードを検索する。
+ * @param database 動画一覧を取得するDB
+ * @param folder 登録解除するフォルダー
+ * @param remainingFolders 登録解除後も有効なフォルダー
+ * @param videosToRemove 削除対象の格納先
+ * @param error DB検索のエラーメッセージ格納先
+ * @return 動画一覧を取得できた場合はtrue
+ */
 bool listVideosToRemoveFromFolder(Database &database, const QString &folder,
                                   const QStringList &remainingFolders,
                                   QList<VideoLightItem> *videosToRemove, QString *error)
@@ -102,6 +119,7 @@ bool listVideosToRemoveFromFolder(Database &database, const QString &folder,
     return true;
 }
 
+/** テーマIDに対応するスタイルシート用色トークンを返す。未知のIDは既定テーマ扱い。 */
 QMap<QString, QString> themeColors(const QString &themeId)
 {
     if (themeId == QStringLiteral("light")) {
@@ -232,6 +250,7 @@ QMap<QString, QString> themeColors(const QString &themeId)
     };
 }
 
+/** 共通スタイルシートの色トークンをテーマ固有の値へ置換する。 */
 QString themeStyleSheet(const QString &themeId)
 {
     QString style = QStringLiteral(R"(
@@ -379,7 +398,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.26"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.27"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -1005,6 +1024,7 @@ bool MainWindow::refreshVideoList(QString *error)
     m_nextVideoOffset = 0;
     m_totalVideoCount = 0;
     m_pageLoadScheduled = false;
+    // 一覧を再構築するとき、以前の検索条件で予約されたページ取得を無効化する。
     ++m_listingGeneration;
     if (!m_databaseReady) return true;
 
@@ -1358,6 +1378,7 @@ void MainWindow::playVideo(QListWidgetItem *item)
 void MainWindow::showScanResult(int count, bool complete, const QStringList &errors)
 {
     QString cleanupError;
+    // 不完全な走査では未検出ファイルを欠落と断定できないため、削除処理を行わない。
     const bool cleanupSucceeded = !complete || removeMissingVideosFromAvailableFolders(&cleanupError);
     if (!complete) {
         qWarning() << "Media scan incomplete:" << errors.size() << "error(s)";
@@ -1476,6 +1497,7 @@ bool MainWindow::removeMissingVideosFromAvailableFolders(QString *error)
         const QString filePath = QDir::cleanPath(QFileInfo(video.filePath).absoluteFilePath());
         int matchingFolder = -1;
         qsizetype longestMatch = -1;
+        // 入れ子の登録フォルダーでは、最も深い一致先の可用性を優先する。
         for (int i = 0; i < registeredFolders.size(); ++i) {
             const RegisteredFolder &folder = registeredFolders.at(i);
             const QString relativePath = QDir::fromNativeSeparators(QDir(folder.path).relativeFilePath(filePath));
