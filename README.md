@@ -65,6 +65,16 @@ Selecting a video shows its path, duration, resolution, container format, video 
 
 When you open a video, LightMediaBrowser asks your operating system to launch its default application for that file type. Choose your preferred player in your operating system's settings.
 
+### Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+F` | Focus the search field |
+| `F5` | Scan all registered folders |
+| `Left` / `Right` | Move to the previous or next video |
+| `Space` | Open the selected video |
+| `Esc` | Exit maximized or fullscreen mode |
+
 ---
 
 ## Performance Snapshot
@@ -243,6 +253,12 @@ Build:
 cmake --build build -j$(nproc)
 ```
 
+Run the test suite:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
 Run:
 
 ```bash
@@ -316,6 +332,51 @@ Possible future improvements include:
 * Additional filtering and organization features
 
 The roadmap may change as the 0.0.x series develops.
+
+---
+
+## Troubleshooting
+
+### FFmpeg or FFprobe is missing
+
+Thumbnail generation requires `ffmpeg`, and media details require `ffprobe`.
+Verify them from a terminal or Command Prompt:
+
+```text
+ffmpeg -version
+ffprobe -version
+```
+
+If either command is unavailable, install FFmpeg and add the directory containing
+the executables to `PATH`. Restart LightMediaBrowser after changing `PATH`.
+
+macOS applications launched from Finder may not inherit a Homebrew `PATH`.
+Launch from Terminal with `PATH="$(brew --prefix)/bin:$PATH"` when needed.
+
+### A video does not open
+
+LightMediaBrowser does not include a player. Configure an application for the
+file type in your operating system's settings, then try opening the video again.
+The open count is updated only after the request is passed to the operating system;
+it does not verify that playback started or completed.
+
+### The database cannot be opened or is rejected
+
+LightMediaBrowser reports database errors in a dialog. The application does not
+automatically modify a database created by an unsupported newer schema version.
+Do not copy or delete the database while the application is running.
+
+### Diagnostic logs
+
+Diagnostics are written to `lightmediabrowser.log` in Qt's application-data
+location. On Linux the file is normally under:
+
+```text
+~/.local/share/LightMediaBrowser/lightmediabrowser.log
+```
+
+The log rotates at 5 MB and keeps three backups. It does not contain media
+payloads or database records.
 
 ---
 
