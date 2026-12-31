@@ -398,7 +398,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.27"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.28"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -546,17 +546,21 @@ void MainWindow::buildUi()
         m_currentFolder = folder;
     });
 
-    // 検索バーへの文字入力ごとに即座に重い処理が走るのを防ぐため、デバウンス用タイマーを導入
-    QTimer *searchTimer = new QTimer(this);
-    searchTimer->setSingleShot(true);
-    searchTimer->setInterval(250); // 0.25秒間入力を待ってから検索を実行
-    connect(m_search, &QLineEdit::textChanged, searchTimer, qOverload<>(&QTimer::start));
-    connect(searchTimer, &QTimer::timeout, this, &MainWindow::refreshVideos);
-
-    connect(m_libraryFilter, &QComboBox::currentIndexChanged, this, &MainWindow::refreshVideos);
-    connect(m_duplicateFilter, &QComboBox::currentIndexChanged, this, &MainWindow::refreshVideos);
-    connect(m_sortSelector, &QComboBox::currentIndexChanged, this, &MainWindow::refreshVideos);
-    connect(m_minPlayCount, &QSpinBox::valueChanged, this, &MainWindow::refreshVideos);
+    // 連続するフィルター操作を一回の一覧更新にまとめる。
+    m_refreshTimer = new QTimer(this);
+    m_refreshTimer->setObjectName(QStringLiteral("libraryRefreshTimer"));
+    m_refreshTimer->setSingleShot(true);
+    m_refreshTimer->setInterval(250);
+    connect(m_search, &QLineEdit::textChanged, m_refreshTimer, qOverload<>(&QTimer::start));
+    connect(m_refreshTimer, &QTimer::timeout, this, &MainWindow::refreshVideos);
+    connect(m_libraryFilter, &QComboBox::currentIndexChanged,
+            m_refreshTimer, qOverload<>(&QTimer::start));
+    connect(m_duplicateFilter, &QComboBox::currentIndexChanged,
+            m_refreshTimer, qOverload<>(&QTimer::start));
+    connect(m_sortSelector, &QComboBox::currentIndexChanged,
+            m_refreshTimer, qOverload<>(&QTimer::start));
+    connect(m_minPlayCount, &QSpinBox::valueChanged,
+            m_refreshTimer, qOverload<>(&QTimer::start));
 
     auto *splitter = new QSplitter(Qt::Horizontal, this);
     m_tagTree = new QTreeWidget(splitter);
@@ -1029,13 +1033,32 @@ bool MainWindow::refreshVideoList(QString *error)
     if (!m_databaseReady) return true;
 
     m_filterState = currentLibraryFilterState();
-    if (!m_database.countVideosLight(&m_totalVideoCount,
-                                     m_filterState.query, m_filterState.tagId,
-                                     m_filterState.favoritesOnly, m_filterState.minPlayCount,
-                                     m_filterState.duplicatesOnly, error)) {
+    VideoLightPage page;
+    if (!m_database.queryVideoLightPage(&page, m_filterState.query, m_filterState.tagId,
+                                        m_filterState.favoritesOnly, m_filterState.minPlayCount,
+                                        m_filterState.duplicatesOnly,
+                                        m_filterState.normalizedSortKey(), m_pageSize, 0, error)) {
         return false;
     }
-    return loadMoreVideos(error);
+    m_totalVideoCount = page.totalCount;
+    m_nextVideoOffset = page.items.size();
+    appendVideoPage(page.items);
+
+    const int targetCount = m_pageSize;
+    if (m_loadedVideoCount < targetCount && m_nextVideoOffset < m_totalVideoCount &&
+        !page.items.isEmpty() && !m_pageLoadScheduled) {
+        m_pageLoadScheduled = true;
+        const quint64 generation = m_listingGeneration;
+        QTimer::singleShot(0, this, [this, generation] {
+            if (generation != m_listingGeneration) return;
+            m_pageLoadScheduled = false;
+            QString error;
+            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
+        });
+    }
+    statusBar()->showMessage(QStringLiteral("%1 / %2 videos displayed")
+                                 .arg(m_loadedVideoCount).arg(m_totalVideoCount));
+    return true;
 }
 
 void MainWindow::registerScannedVideos(const QList<Video> &videos)
@@ -1075,6 +1098,24 @@ bool MainWindow::loadMoreVideos(QString *error)
         return false;
     }
     m_nextVideoOffset += page.size();
+    appendVideoPage(page);
+    if (m_loadedVideoCount < targetCount && m_nextVideoOffset < m_totalVideoCount &&
+        !page.isEmpty() && !m_pageLoadScheduled) {
+        m_pageLoadScheduled = true;
+        const quint64 generation = m_listingGeneration;
+        QTimer::singleShot(0, this, [this, generation] {
+            if (generation != m_listingGeneration) return;
+            m_pageLoadScheduled = false;
+            QString error;
+            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
+        });
+    }
+    statusBar()->showMessage(QStringLiteral("%1 / %2 videos displayed").arg(m_loadedVideoCount).arg(m_totalVideoCount));
+    return true;
+}
+
+void MainWindow::appendVideoPage(const QList<VideoLightItem> &page)
+{
     for (const VideoLightItem &video : page) {
         const QFileInfo fileInfo(video.filePath);
         if (!fileInfo.exists() || !QDir(fileInfo.absolutePath()).exists()) continue;
@@ -1092,19 +1133,6 @@ bool MainWindow::loadMoreVideos(QString *error)
         ++m_loadedVideoCount;
     }
     m_thumbnailDispatchTimer->start();
-    if (m_loadedVideoCount < targetCount && m_nextVideoOffset < m_totalVideoCount &&
-        !page.isEmpty() && !m_pageLoadScheduled) {
-        m_pageLoadScheduled = true;
-        const quint64 generation = m_listingGeneration;
-        QTimer::singleShot(0, this, [this, generation] {
-            if (generation != m_listingGeneration) return;
-            m_pageLoadScheduled = false;
-            QString error;
-            if (!loadMoreVideos(&error)) statusBar()->showMessage(error);
-        });
-    }
-    statusBar()->showMessage(QStringLiteral("%1 / %2 videos displayed").arg(m_loadedVideoCount).arg(m_totalVideoCount));
-    return true;
 }
 
 void MainWindow::generateVisibleThumbnails()

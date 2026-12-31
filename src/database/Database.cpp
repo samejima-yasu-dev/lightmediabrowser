@@ -808,6 +808,105 @@ bool Database::searchVideosLight(QList<VideoLightItem> *result, const QString &q
     return true;
 }
 
+bool Database::queryVideoLightPage(VideoLightPage *page, const QString &queryText,
+                                   qint64 tagId, bool favoritesOnly, int minPlayCount,
+                                   bool duplicatesOnly, const QString &sortKey,
+                                   int limit, int offset, QString *error) const
+{
+    if (error) error->clear();
+    if (!page) return setError(error, QStringLiteral("Video page output is unavailable."));
+    page->totalCount = 0;
+    page->items.clear();
+
+    QSqlQuery query(m_database);
+    const QString searchText = queryText.trimmed();
+    const bool hasText = !searchText.isEmpty();
+    const bool useTrigramIndex = hasText && m_trigramSearchIndexAvailable &&
+                                 isTrigramSearchTerm(searchText);
+    QString sql = QStringLiteral(
+        "WITH filtered AS (SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.is_favorite, v.play_count "
+        "FROM videos v");
+    if (hasText && !useTrigramIndex) sql += QStringLiteral(" NOT INDEXED");
+    sql += QStringLiteral(" WHERE 1=1");
+    if (tagId > 0) {
+        sql += QStringLiteral(" AND EXISTS (SELECT 1 FROM video_tags vt WHERE vt.video_id=v.id AND vt.tag_id=?)");
+    }
+    if (useTrigramIndex) {
+        sql += QStringLiteral(
+            " AND v.id IN (SELECT rowid FROM video_search_fts WHERE video_search_fts MATCH ?)");
+    }
+    if (hasText) {
+        sql += QStringLiteral(" AND (v.file_name LIKE ? ESCAPE '\\' OR v.note LIKE ? ESCAPE '\\')");
+    }
+    if (favoritesOnly) sql += QStringLiteral(" AND v.is_favorite=1");
+    if (minPlayCount > 0) sql += QStringLiteral(" AND v.play_count>=?");
+    sql += QStringLiteral(")");
+    if (duplicatesOnly) {
+        sql += QStringLiteral(
+            ", duplicate_candidates AS ("
+            "SELECT id FROM videos WHERE file_size IN "
+            "(SELECT file_size FROM videos GROUP BY file_size HAVING COUNT(*)>1) "
+            "UNION "
+            "SELECT id FROM videos WHERE file_name IN "
+            "(SELECT file_name FROM videos GROUP BY file_name HAVING COUNT(*)>1))");
+    }
+    sql += QStringLiteral(
+        " SELECT v.id, v.file_path, v.file_name, v.file_size, v.file_mtime, v.is_favorite, v.play_count, "
+        "COUNT(*) OVER() FROM filtered v WHERE 1=1");
+    if (duplicatesOnly) {
+        sql += QStringLiteral(" AND v.id IN (SELECT id FROM duplicate_candidates)");
+    }
+    if (sortKey == QStringLiteral("newest")) sql += QStringLiteral(" ORDER BY v.file_mtime DESC, v.file_name COLLATE NOCASE");
+    else if (sortKey == QStringLiteral("size")) sql += QStringLiteral(" ORDER BY v.file_size DESC, v.file_name COLLATE NOCASE");
+    else if (sortKey == QStringLiteral("plays")) sql += QStringLiteral(" ORDER BY v.play_count DESC, v.file_name COLLATE NOCASE");
+    else sql += QStringLiteral(" ORDER BY v.file_name COLLATE NOCASE, v.file_name");
+    if (limit >= 0) sql += QStringLiteral(" LIMIT ? OFFSET ?");
+
+    if (!query.prepare(sql)) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video page query preparation failed:" << message;
+        return setError(error, QStringLiteral("Video page query preparation failed: %1").arg(message));
+    }
+    if (tagId > 0) query.addBindValue(tagId);
+    if (useTrigramIndex) query.addBindValue(ftsPhrase(searchText));
+    if (hasText) {
+        const QString pattern = likeContainsPattern(searchText);
+        query.addBindValue(pattern);
+        query.addBindValue(pattern);
+    }
+    if (minPlayCount > 0) query.addBindValue(minPlayCount);
+    if (limit >= 0) {
+        query.addBindValue(limit);
+        query.addBindValue(qMax(0, offset));
+    }
+    if (!query.exec()) {
+        const QString message = query.lastError().text();
+        qWarning() << "Video page query failed:" << message;
+        return setError(error, QStringLiteral("Video page query failed: %1").arg(message));
+    }
+
+    while (query.next()) {
+        page->totalCount = query.value(7).toInt();
+        VideoLightItem item;
+        item.id = query.value(0).toLongLong();
+        item.filePath = query.value(1).toString();
+        item.fileName = query.value(2).toString();
+        item.fileSize = query.value(3).toLongLong();
+        item.fileMtime = query.value(4).toLongLong();
+        item.favorite = query.value(5).toBool();
+        item.playCount = query.value(6).toInt();
+        page->items.append(item);
+    }
+    if (query.lastError().isValid()) {
+        const QString message = query.lastError().text();
+        page->items.clear();
+        page->totalCount = 0;
+        qWarning() << "Reading video page results failed:" << message;
+        return setError(error, QStringLiteral("Reading video page results failed: %1").arg(message));
+    }
+    return true;
+}
+
 bool Database::countVideosLight(int *count, const QString &queryText, qint64 tagId,
                                 bool favoritesOnly, int minPlayCount, bool duplicatesOnly,
                                 QString *error) const

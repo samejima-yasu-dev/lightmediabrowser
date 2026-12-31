@@ -41,6 +41,13 @@ struct VideoLightItem
     int playCount = 0;          ///< 再生回数
 };
 
+/** @brief 一覧ページと絞り込み後の動画総件数を一度に保持する */
+struct VideoLightPage
+{
+    int totalCount = 0;
+    QList<VideoLightItem> items;
+};
+
 /**
  * @brief SQLiteデータベースとの接続、クエリ実行、マイグレーションを管理するクラス
  */
@@ -89,6 +96,13 @@ public:
                            qint64 tagId = 0, bool favoritesOnly = false, int minPlayCount = 0,
                            bool duplicatesOnly = false, const QString &sortKey = {},
                            int limit = -1, int offset = 0, QString *error = nullptr) const;
+    /**
+     * @brief 件数と先頭または指定位置の一覧ページを同じSQLクエリで取得する。
+     */
+    bool queryVideoLightPage(VideoLightPage *page, const QString &query = {},
+                             qint64 tagId = 0, bool favoritesOnly = false, int minPlayCount = 0,
+                             bool duplicatesOnly = false, const QString &sortKey = {},
+                             int limit = -1, int offset = 0, QString *error = nullptr) const;
     /**
      * @brief 一覧表示用の動画件数を取得する
      * @param count 件数の格納先（成功時に0の場合は一致する動画なし）

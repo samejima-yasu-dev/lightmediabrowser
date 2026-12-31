@@ -91,6 +91,8 @@ private:
      * @return ページ取得に成功した場合はtrue
      */
     bool loadMoreVideos(QString *error);
+    /** 取得済みの一覧ページをウィジェットへ追加する。 */
+    void appendVideoPage(const QList<VideoLightItem> &page);
     /** 表示領域に入っている一覧項目のサムネイル生成を依頼する。 */
     void generateVisibleThumbnails();
     /**
@@ -127,6 +129,7 @@ private:
     QComboBox *m_duplicateFilter = nullptr;
     QComboBox *m_sortSelector = nullptr;
     QSpinBox *m_minPlayCount = nullptr;
+    QTimer *m_refreshTimer = nullptr;
     QTimer *m_thumbnailDispatchTimer = nullptr;
     QProgressBar *m_bulkThumbnailProgress = nullptr;
     QPushButton *m_cancelBulkThumbnailButton = nullptr;

@@ -69,6 +69,12 @@ void MainWindowSmokeTest::initTestCase()
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setApplicationName(QStringLiteral("LightMediaBrowserSmokeTest"));
     QCoreApplication::setOrganizationName(QStringLiteral("LightMediaBrowserTests"));
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    for (const QString &name : {QStringLiteral("database.sqlite"),
+                                QStringLiteral("database.sqlite-wal"),
+                                QStringLiteral("database.sqlite-shm")}) {
+        QFile::remove(QDir(dataDir).filePath(name));
+    }
 }
 
 void MainWindowSmokeTest::startupAndFilterControlsAreWired()
@@ -83,6 +89,7 @@ void MainWindowSmokeTest::startupAndFilterControlsAreWired()
     auto *duplicateFilter = window.findChild<QComboBox *>(QStringLiteral("duplicateFilterCombo"));
     auto *sort = window.findChild<QComboBox *>(QStringLiteral("sortSelectorCombo"));
     auto *plays = window.findChild<QSpinBox *>(QStringLiteral("minPlayCountSpin"));
+    auto *refreshTimer = window.findChild<QTimer *>(QStringLiteral("libraryRefreshTimer"));
     auto *tags = window.findChild<QTreeWidget *>(QStringLiteral("tagTree"));
     auto *videos = window.findChild<QListWidget *>(QStringLiteral("videoList"));
 
@@ -92,6 +99,9 @@ void MainWindowSmokeTest::startupAndFilterControlsAreWired()
     QVERIFY(duplicateFilter);
     QVERIFY(sort);
     QVERIFY(plays);
+    QVERIFY(refreshTimer);
+    QVERIFY(refreshTimer->isSingleShot());
+    QCOMPARE(refreshTimer->interval(), 250);
     QVERIFY(tags);
     QVERIFY(videos);
 

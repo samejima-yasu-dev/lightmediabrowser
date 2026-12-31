@@ -22,6 +22,7 @@ private slots:
     void batchUpsertAddsAndUpdatesVideos();
     void batchUpsertRollsBackWhenAnyVideoFails();
     void lightVideoQueriesReportDatabaseErrors();
+    void lightVideoPageReturnsCountAndResults();
     void literalSearchEscapesLikeMetacharacters();
     void trigramSearchIndexBackfillsAndTracksMutations();
     void noteCanBeUpdatedAndSearched();
@@ -40,6 +41,12 @@ void DatabaseTest::initTestCase()
     QStandardPaths::setTestModeEnabled(true);
     QCoreApplication::setApplicationName(QStringLiteral("LightMediaBrowserDatabaseTest"));
     QCoreApplication::setOrganizationName(QStringLiteral("LightMediaBrowserTests"));
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    for (const QString &name : {QStringLiteral("database.sqlite"),
+                                QStringLiteral("database.sqlite-wal"),
+                                QStringLiteral("database.sqlite-shm")}) {
+        QFile::remove(QDir(dataDir).filePath(name));
+    }
 }
 
 void DatabaseTest::batchUpsertAddsAndUpdatesVideos()
@@ -137,6 +144,39 @@ void DatabaseTest::lightVideoQueriesReportDatabaseErrors()
     QVERIFY(!database.countVideosLight(&count, {}, 0, false, 0, false, &error));
     QCOMPARE(count, 0);
     QVERIFY(!error.isEmpty());
+}
+
+void DatabaseTest::lightVideoPageReturnsCountAndResults()
+{
+    Database database;
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+
+    QTemporaryDir temporaryDirectory;
+    QVERIFY(temporaryDirectory.isValid());
+    const QString marker = QStringLiteral("combined-page-%1")
+                               .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+
+    Video first;
+    first.filePath = temporaryDirectory.filePath(QStringLiteral("first.mp4"));
+    first.fileName = marker + QStringLiteral("-first.mp4");
+    first.fileSize = 100;
+    Video second;
+    second.filePath = temporaryDirectory.filePath(QStringLiteral("second.mp4"));
+    second.fileName = marker + QStringLiteral("-second.mp4");
+    second.fileSize = 200;
+    Video other;
+    other.filePath = temporaryDirectory.filePath(QStringLiteral("other.mp4"));
+    other.fileName = QStringLiteral("unrelated-other.mp4");
+
+    QVERIFY2(database.upsertVideos({first, second, other}, &error), qPrintable(error));
+
+    VideoLightPage page;
+    QVERIFY2(database.queryVideoLightPage(&page, marker, 0, false, 0, false,
+                                          QStringLiteral("name"), 1, 0, &error),
+             qPrintable(error));
+    QCOMPARE(page.totalCount, 2);
+    QCOMPARE(page.items.size(), 1);
 }
 
 void DatabaseTest::literalSearchEscapesLikeMetacharacters()
