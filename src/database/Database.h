@@ -10,6 +10,15 @@
 
 struct MetadataResult;
 
+/** @brief 非同期FTS5 trigram索引ビルドの結果 */
+struct TrigramSearchIndexBuildResult
+{
+    bool success = false;
+    qint64 completed = 0;
+    qint64 total = 0;
+    QString error;
+};
+
 /**
  * @brief タグ名とそのカテゴリを保持する構造体
  */
@@ -64,11 +73,22 @@ public:
      * @brief データベース接続を開き、必要に応じて自動マイグレーションを実行する
      * @param error エラーメッセージ格納用ポインタ
      * @param created 成功時に新規データベースを作成したかを格納するポインタ
-     * @param indexProgress 新規検索索引の同期バックフィル進捗を受け取るコールバック（通知専用）
+     * @param indexProgress 後方互換用。通常の起動では同期バックフィルを実行しない
      * @return 成功した場合はtrue、失敗した場合はfalse
      */
     bool open(QString *error = nullptr, bool *created = nullptr,
               const SearchIndexProgressCallback &indexProgress = {});
+
+    /**
+     * @brief SQLite接続とは別のワーカー接続を使い、FTS5 trigram索引をバックグラウンドで作成する
+     */
+    static TrigramSearchIndexBuildResult buildTrigramSearchIndex(
+        const SearchIndexProgressCallback &progress = {});
+
+    /**
+     * @brief ワーカービルド完了後、現在の接続でFTS5索引を検索に使用可能にする
+     */
+    bool activateTrigramSearchIndex();
 
     /**
      * @brief キーワードやタグに一致する動画の詳細情報リストを検索する

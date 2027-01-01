@@ -24,6 +24,7 @@ private slots:
     void lightVideoQueriesReportDatabaseErrors();
     void lightVideoPageReturnsCountAndResults();
     void literalSearchEscapesLikeMetacharacters();
+    void trigramIndexBackfillIsExplicit();
     void trigramSearchIndexBackfillsAndTracksMutations();
     void noteCanBeUpdatedAndSearched();
     void duplicateFilterMatchesFileSizeOrFileName();
@@ -179,6 +180,52 @@ void DatabaseTest::lightVideoPageReturnsCountAndResults()
     QCOMPARE(page.items.size(), 1);
 }
 
+void DatabaseTest::trigramIndexBackfillIsExplicit()
+{
+    const QString filePath = QDir::temp().filePath(
+        QStringLiteral("async-trigram-%1.mp4")
+            .arg(QUuid::createUuid().toString(QUuid::WithoutBraces)));
+    const QString name = QStringLiteral("async-index-%1.mp4").arg(
+        QUuid::createUuid().toString(QUuid::WithoutBraces));
+
+    {
+        Database database;
+        QString error;
+        QVERIFY2(database.open(&error), qPrintable(error));
+        Video video;
+        video.filePath = filePath;
+        video.fileName = name;
+        QVERIFY2(database.upsertVideo(video, &error), qPrintable(error));
+        QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
+        QSqlQuery query(connection);
+        QVERIFY2(query.exec(QStringLiteral("DROP TABLE IF EXISTS video_search_fts")),
+                 qPrintable(query.lastError().text()));
+    }
+
+    Database database;
+    QString error;
+    QVERIFY2(database.open(&error), qPrintable(error));
+    QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
+    QSqlQuery indexProbe(connection);
+    QVERIFY(indexProbe.exec(QStringLiteral(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_search_fts'")));
+    QVERIFY(!indexProbe.next());
+
+    QList<qint64> totals;
+    const TrigramSearchIndexBuildResult result = Database::buildTrigramSearchIndex(
+        [&totals](qint64 completed, qint64 total) {
+            totals.append(total);
+        });
+    QVERIFY2(result.success, qPrintable(result.error));
+    QVERIFY(database.activateTrigramSearchIndex());
+    QList<VideoLightItem> matches;
+    QVERIFY2(database.searchVideosLight(&matches, name, 0, false, 0, false,
+                                        {}, -1, 0, &error),
+             qPrintable(error));
+    QCOMPARE(matches.size(), 1);
+    QVERIFY(!totals.isEmpty());
+}
+
 void DatabaseTest::literalSearchEscapesLikeMetacharacters()
 {
     Database database;
@@ -275,7 +322,11 @@ void DatabaseTest::trigramSearchIndexBackfillsAndTracksMutations()
         const auto reportProgress = [&progress](qint64 completed, qint64 total) {
             progress.append({completed, total});
         };
-        QVERIFY2(database.open(&error, nullptr, reportProgress), qPrintable(error));
+        QVERIFY2(database.open(&error), qPrintable(error));
+        const TrigramSearchIndexBuildResult buildResult =
+            Database::buildTrigramSearchIndex(reportProgress);
+        QVERIFY2(buildResult.success, qPrintable(buildResult.error));
+        QVERIFY(database.activateTrigramSearchIndex());
         QSqlDatabase connection = QSqlDatabase::database(QStringLiteral("lightmediabrowser"));
 
         QSqlQuery probe(connection);

@@ -16,7 +16,7 @@ This demo uses synthetic sample videos to show scanning, thumbnail browsing, vid
 
 ![LightMediaBrowser quick tour using synthetic sample videos](assets/lightmediabrowser-quick-tour.gif)
 
-> **Status: 0.0.28**
+> **Status: 0.0.29**
 >
 > The core workflow is usable and the application is under active development. Features and internal architecture may change.
 
@@ -99,7 +99,7 @@ The FTS5 trigram search implementation was measured in Release on the same envir
 | ---: | ---: | ---: |
 | 1,000,000 | 2.030 ms | 2.213 ms |
 
-Compared with the historical results of about 143 ms / 142 ms, search was about 71 times faster and count about 64 times faster. The tradeoff is a 26.38-second batch insert for the final 900,000 videos, compared with 8.55 seconds in the earlier measurement, and about 81 MiB of additional index storage for one million videos. Existing databases build the index synchronously on the next launch; a progress dialog reports indexed video counts and cannot be canceled while the database transaction is running. If FTS5 trigram is unavailable, or the search term is shorter than three Unicode code points, the application falls back to the original search.
+Compared with the historical results of about 143 ms / 142 ms, search was about 71 times faster and count about 64 times faster. The tradeoff is a 26.38-second batch insert for the final 900,000 videos, compared with 8.55 seconds in the earlier measurement, and about 81 MiB of additional index storage for one million videos. Current releases build a missing index in a background worker after the window opens. The status bar reports build completion or fallback; searches continue to work with the original implementation until indexing is activated. If FTS5 trigram is unavailable, or the search term is shorter than three Unicode code points, the application falls back to the original search.
 
 | Startup scenario | Window visible | Peak process RSS |
 | --- | ---: | ---: |
@@ -142,7 +142,7 @@ After a complete scan, records and cached thumbnails for files no longer found i
 
 ## Project Status
 
-**Current version: 0.0.28.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
+**Current version: 0.0.29.** LightMediaBrowser is in early development; features, UI, database schema, and internal architecture may change.
 
 ```text
 Add folder

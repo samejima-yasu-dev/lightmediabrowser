@@ -25,6 +25,7 @@ class QPushButton;
 class QSpinBox;
 class QTimer;
 class TagManager;
+template<class T> class QFutureWatcher;
 
 /** @brief ライブラリ操作、動画一覧、詳細表示を統合するメインウィンドウ */
 class MainWindow : public QMainWindow
@@ -114,6 +115,8 @@ private:
     bool removeMissingVideosFromAvailableFolders(QString *error);
     /** UIコントロールの値から現在のライブラリ絞り込み条件を作る。 */
     LibraryFilterState currentLibraryFilterState() const;
+    /** FTS5 trigram索引を起動後にバックグラウンドで作成する。 */
+    void startAsyncTrigramSearchIndex();
 
     Database m_database;
     ThumbnailService m_thumbnailService;
@@ -131,6 +134,7 @@ private:
     QSpinBox *m_minPlayCount = nullptr;
     QTimer *m_refreshTimer = nullptr;
     QTimer *m_thumbnailDispatchTimer = nullptr;
+    QFutureWatcher<TrigramSearchIndexBuildResult> *m_trigramIndexBuildWatcher = nullptr;
     QProgressBar *m_bulkThumbnailProgress = nullptr;
     QPushButton *m_cancelBulkThumbnailButton = nullptr;
     bool m_bulkThumbnailRunning = false;

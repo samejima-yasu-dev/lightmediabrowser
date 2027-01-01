@@ -14,6 +14,7 @@
 #include <QMap>
 #include <QSet>
 #include <QStringList>
+#include <QUuid>
 #include <cmath>
 
 namespace
@@ -293,13 +294,202 @@ bool Database::open(QString *error, bool *created,
         }
     }
 
-    QString trigramIndexError;
-    if (!ensureTrigramSearchIndex(indexProgress, &trigramIndexError)) {
-        qWarning() << "FTS5 trigram search is unavailable; falling back to LIKE search:"
-                   << trigramIndexError;
+    if (created) *created = !databaseAlreadyExists;
+    return true;
+}
+
+TrigramSearchIndexBuildResult Database::buildTrigramSearchIndex(
+    const SearchIndexProgressCallback &progress)
+{
+    TrigramSearchIndexBuildResult result;
+    const QString connectionName = QStringLiteral("lightmediabrowser_fts_build_%1")
+        .arg(QUuid::createUuid().toString(QUuid::WithoutBraces));
+    QSqlDatabase connection = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connectionName);
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    connection.setDatabaseName(dataDir + QStringLiteral("/database.sqlite"));
+    if (!connection.open()) {
+        result.error = QStringLiteral("Could not open database for search index build: %1")
+                           .arg(connection.lastError().text());
+        QSqlDatabase::removeDatabase(connectionName);
+        return result;
     }
 
-    if (created) *created = !databaseAlreadyExists;
+    if (!connection.transaction()) {
+        result.error = QStringLiteral("Could not start search index build transaction: %1")
+                           .arg(connection.lastError().text());
+        connection.close();
+        QSqlDatabase::removeDatabase(connectionName);
+        return result;
+    }
+
+    QSqlQuery query(connection);
+    if (!query.exec(QStringLiteral(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS video_search_fts "
+            "USING fts5(file_name, note, tokenize='trigram')"))) {
+        result.error = QStringLiteral("Could not create trigram search index: %1")
+                           .arg(query.lastError().text());
+        connection.rollback();
+        connection.close();
+        QSqlDatabase::removeDatabase(connectionName);
+        return result;
+    }
+
+    const QStringList statements = {
+        QStringLiteral("DROP TRIGGER IF EXISTS videos_search_fts_after_insert"),
+        QStringLiteral("DROP TRIGGER IF EXISTS videos_search_fts_after_update"),
+        QStringLiteral(
+            "CREATE TRIGGER IF NOT EXISTS videos_search_fts_after_note_update "
+            "AFTER UPDATE OF note ON videos BEGIN "
+            "DELETE FROM video_search_fts WHERE rowid=old.id; "
+            "INSERT INTO video_search_fts(rowid, file_name, note) "
+            "VALUES (new.id, new.file_name, COALESCE(new.note, '')); END"),
+        QStringLiteral(
+            "CREATE TRIGGER IF NOT EXISTS videos_search_fts_after_delete "
+            "AFTER DELETE ON videos BEGIN "
+            "DELETE FROM video_search_fts WHERE rowid=old.id; END")
+    };
+    for (const QString &statement : statements) {
+        if (!query.exec(statement)) {
+            result.error = QStringLiteral("Could not configure trigram search index: %1")
+                               .arg(query.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+    }
+
+    QSqlQuery countQuery(connection);
+    if (!countQuery.exec(QStringLiteral("SELECT COUNT(*) FROM videos")) ||
+        !countQuery.next()) {
+        result.error = QStringLiteral("Could not count videos for search index: %1")
+                           .arg(countQuery.lastError().text());
+        connection.rollback();
+        connection.close();
+        QSqlDatabase::removeDatabase(connectionName);
+        return result;
+    }
+    result.total = countQuery.value(0).toLongLong();
+    countQuery.finish();
+    if (progress) progress(0, result.total);
+
+    constexpr int BatchSize = 5000;
+    qint64 lastIndexedId = 0;
+    while (result.completed < result.total) {
+        QSqlQuery batchQuery(connection);
+        if (!batchQuery.prepare(QStringLiteral(
+                "SELECT id FROM videos WHERE id>? ORDER BY id LIMIT ?"))) {
+            result.error = QStringLiteral("Could not prepare search index batch: %1")
+                               .arg(batchQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        batchQuery.addBindValue(lastIndexedId);
+        batchQuery.addBindValue(BatchSize);
+        if (!batchQuery.exec()) {
+            result.error = QStringLiteral("Could not read search index batch: %1")
+                               .arg(batchQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+
+        qint64 batchLastId = lastIndexedId;
+        qint64 batchCount = 0;
+        while (batchQuery.next()) {
+            batchLastId = batchQuery.value(0).toLongLong();
+            ++batchCount;
+        }
+        if (batchQuery.lastError().isValid() || batchCount == 0) {
+            result.error = QStringLiteral("Search index batch ended before all videos were indexed.");
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        batchQuery.finish();
+
+        QSqlQuery deleteQuery(connection);
+        if (!deleteQuery.prepare(QStringLiteral(
+                "DELETE FROM video_search_fts WHERE rowid>? AND rowid<=?"))) {
+            result.error = QStringLiteral("Could not refresh search index batch: %1")
+                               .arg(deleteQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        deleteQuery.addBindValue(lastIndexedId);
+        deleteQuery.addBindValue(batchLastId);
+        if (!deleteQuery.exec()) {
+            result.error = QStringLiteral("Could not refresh search index batch: %1")
+                               .arg(deleteQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        deleteQuery.finish();
+
+        QSqlQuery insertQuery(connection);
+        if (!insertQuery.prepare(QStringLiteral(
+                "INSERT INTO video_search_fts(rowid, file_name, note) "
+                "SELECT id, file_name, COALESCE(note, '') FROM videos "
+                "WHERE id>? AND id<=? ORDER BY id"))) {
+            result.error = QStringLiteral("Could not populate search index batch: %1")
+                               .arg(insertQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        insertQuery.addBindValue(lastIndexedId);
+        insertQuery.addBindValue(batchLastId);
+        if (!insertQuery.exec()) {
+            result.error = QStringLiteral("Could not populate search index batch: %1")
+                               .arg(insertQuery.lastError().text());
+            connection.rollback();
+            connection.close();
+            QSqlDatabase::removeDatabase(connectionName);
+            return result;
+        }
+        insertQuery.finish();
+
+        lastIndexedId = batchLastId;
+        result.completed += batchCount;
+        if (progress) progress(result.completed, result.total);
+    }
+
+    if (!connection.commit()) {
+        result.error = QStringLiteral("Could not commit trigram search index: %1")
+                           .arg(connection.lastError().text());
+        connection.rollback();
+        connection.close();
+        QSqlDatabase::removeDatabase(connectionName);
+        return result;
+    }
+    result.success = true;
+    query.finish();
+    countQuery.finish();
+    connection.close();
+    QSqlDatabase::removeDatabase(connectionName);
+    return result;
+}
+
+bool Database::activateTrigramSearchIndex()
+{
+    QSqlQuery probe(m_database);
+    if (!probe.exec(QStringLiteral(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='video_search_fts'")) ||
+        !probe.next()) {
+        m_trigramSearchIndexAvailable = false;
+        return false;
+    }
+    probe.finish();
+    m_trigramSearchIndexAvailable = true;
     return true;
 }
 

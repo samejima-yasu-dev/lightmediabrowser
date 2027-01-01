@@ -45,6 +45,7 @@
 #include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
+#include <QFutureWatcher>
 #include <QtConcurrent/QtConcurrentRun>
 #include <limits>
 
@@ -292,32 +293,9 @@ QString themeStyleSheet(const QString &themeId)
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
 {
-    QProgressDialog indexProgress(this);
-    indexProgress.setWindowTitle(QStringLiteral("Preparing Library"));
-    indexProgress.setLabelText(QStringLiteral("Preparing the search index..."));
-    indexProgress.setCancelButton(nullptr);
-    indexProgress.setWindowModality(Qt::ApplicationModal);
-    indexProgress.setMinimumDuration(500);
-    indexProgress.setAutoClose(false);
-    indexProgress.setAutoReset(false);
-
     QString error;
     bool databaseCreated = false;
-    const bool databaseOpened = m_database.open(
-        &error, &databaseCreated, [&indexProgress](qint64 completed, qint64 total) {
-            if (total <= 0) return;
-            const int progressMaximum = static_cast<int>(
-                qMin<qint64>(total, std::numeric_limits<int>::max()));
-            const int progressValue = static_cast<int>(
-                static_cast<double>(completed) / static_cast<double>(total) *
-                static_cast<double>(progressMaximum));
-            indexProgress.setRange(0, progressMaximum);
-            indexProgress.setLabelText(
-                QStringLiteral("Building search index: %1 / %2 videos")
-                    .arg(completed).arg(total));
-            indexProgress.setValue(progressValue);
-        });
-    indexProgress.close();
+    const bool databaseOpened = m_database.open(&error, &databaseCreated);
     if (!databaseOpened) {
         qWarning() << "Database initialization failed:" << error;
         QMessageBox::critical(this, QStringLiteral("Database Error"), error);
@@ -344,6 +322,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     loadFolders();
     refreshVideos();
     refreshTags();
+    QTimer::singleShot(0, this, &MainWindow::startAsyncTrigramSearchIndex);
     connect(&m_scanner, &MediaScanner::videosDiscovered, this,
             &MainWindow::registerScannedVideos);
     connect(&m_scanner, &MediaScanner::finished, this, &MainWindow::showScanResult);
@@ -396,9 +375,37 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent)
     if (!m_currentFolder.isEmpty()) QTimer::singleShot(0, this, &MainWindow::scanFolder);
 }
 
+void MainWindow::startAsyncTrigramSearchIndex()
+{
+    if (!m_databaseReady || m_trigramIndexBuildWatcher) return;
+
+    m_trigramIndexBuildWatcher = new QFutureWatcher<TrigramSearchIndexBuildResult>(this);
+    connect(m_trigramIndexBuildWatcher, &QFutureWatcher<TrigramSearchIndexBuildResult>::finished,
+            this, [this] {
+        const TrigramSearchIndexBuildResult result = m_trigramIndexBuildWatcher->result();
+        m_trigramIndexBuildWatcher->deleteLater();
+        m_trigramIndexBuildWatcher = nullptr;
+        if (!result.success) {
+            qWarning() << "FTS5 trigram search index build failed; falling back to LIKE:"
+                       << result.error;
+            statusBar()->showMessage(
+                QStringLiteral("Search index unavailable; using compatible search"), 10000);
+            return;
+        }
+        if (m_database.activateTrigramSearchIndex()) {
+            statusBar()->showMessage(QStringLiteral("Search index ready"), 5000);
+        }
+    });
+
+    m_trigramIndexBuildWatcher->setFuture(QtConcurrent::run([] {
+        return Database::buildTrigramSearchIndex();
+    }));
+    statusBar()->showMessage(QStringLiteral("Building search index in the background..."), 5000);
+}
+
 void MainWindow::buildUi()
 {
-    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.28"));
+    setWindowTitle(QStringLiteral("LightMediaBrowser v0.0.29"));
     showMaximized(); // アプリ起動時にウィンドウを最大化（フルスクリーン表示）してボタンが隠れないようにする
     auto *toolbar = addToolBar(QStringLiteral("Library"));
     auto *tagDataMenu = new QMenu(this);
@@ -1016,6 +1023,7 @@ LibraryFilterState MainWindow::currentLibraryFilterState() const
 
 void MainWindow::refreshVideos()
 {
+    if (m_refreshTimer) m_refreshTimer->stop();
     QString error;
     if (!refreshVideoList(&error)) statusBar()->showMessage(error);
 }
